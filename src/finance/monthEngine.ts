@@ -161,21 +161,88 @@ export function computeIncomeForMonth(incomes: Income[], year: number, month0: n
     .reduce((sum, i) => sum + parseFloat(i.amount), 0);
 }
 
-export interface CashBalance {
+/**
+ * Onde um pagamento cai em relação ao mês em que foi feito, pelo vencimento
+ * do débito pago: do próprio mês, antecipado (vence depois) ou atrasado
+ * (venceu antes).
+ */
+export type PaymentTiming = 'doMes' | 'antecipada' | 'atrasada';
+
+export interface CashMovementItem {
+  payment: Payment;
+  debt: Debt;
+  amount: number;
+}
+
+export interface CashMovement {
   entrou: number;
   saiu: number;
+  /** `entrou - saiu`: movimento do período, não o saldo da conta (não soma o saldo inicial). */
   saldo: number;
+  doMes: number;
+  antecipadas: number;
+  atrasadas: number;
+  /** Pagamentos cujo débito não foi carregado — entram em `saiu`, sem classificação. */
+  semVencimento: number;
+  itensAntecipados: CashMovementItem[];
+  itensAtrasados: CashMovementItem[];
+}
+
+export function paymentTiming(debtDueDate: string, year: number, month0: number): PaymentTiming {
+  const due = dayjs(debtDueDate);
+  const diff = monthIndex(due.year(), due.month()) - monthIndex(year, month0);
+  if (diff > 0) return 'antecipada';
+  if (diff < 0) return 'atrasada';
+  return 'doMes';
 }
 
 /**
- * Saldo em regime de caixa: o que entrou (`Income`) menos o que foi pago
- * (`Payment`, pela data do pagamento — não pelo vencimento da dívida).
- * Quem chama já filtra as listas pelo período desejado.
+ * Movimento em regime de caixa do mês (`year`/`month0`): o que entrou
+ * (`Income`) menos o que foi pago (`Payment`, pela data do pagamento — não
+ * pelo vencimento). As saídas são separadas pelo vencimento do débito pago,
+ * para explicar a diferença em relação ao "Já saiu" (que conta pelo
+ * vencimento). Quem chama já filtra as listas pelo período desejado.
  */
-export function computeCashBalance(incomes: Income[], payments: Payment[]): CashBalance {
-  const entrou = incomes.reduce((sum, i) => sum + parseFloat(i.amount), 0);
-  const saiu = payments.reduce((sum, p) => sum + parseFloat(p.amount), 0);
-  return { entrou, saiu, saldo: entrou - saiu };
+export function computeCashMovement(
+  incomes: Income[],
+  payments: Payment[],
+  debtsById: Map<string, Debt>,
+  year: number,
+  month0: number
+): CashMovement {
+  const m: CashMovement = {
+    entrou: incomes.reduce((sum, i) => sum + parseFloat(i.amount), 0),
+    saiu: 0, saldo: 0, doMes: 0, antecipadas: 0, atrasadas: 0, semVencimento: 0,
+    itensAntecipados: [], itensAtrasados: [],
+  };
+
+  for (const payment of payments) {
+    const amount = parseFloat(payment.amount);
+    m.saiu += amount;
+
+    const debt = debtsById.get(payment.debtId);
+    if (!debt?.dueDate) {
+      m.semVencimento += amount;
+      continue;
+    }
+
+    const timing = paymentTiming(debt.dueDate, year, month0);
+    if (timing === 'antecipada') {
+      m.antecipadas += amount;
+      m.itensAntecipados.push({ payment, debt, amount });
+    } else if (timing === 'atrasada') {
+      m.atrasadas += amount;
+      m.itensAtrasados.push({ payment, debt, amount });
+    } else {
+      m.doMes += amount;
+    }
+  }
+
+  const byDue = (a: CashMovementItem, b: CashMovementItem) => dayjs(a.debt.dueDate).diff(dayjs(b.debt.dueDate));
+  m.itensAntecipados.sort(byDue);
+  m.itensAtrasados.sort(byDue);
+  m.saldo = m.entrou - m.saiu;
+  return m;
 }
 
 export function computeMonthTotals(occurrences: Occurrence[], renda: number): MonthTotals {
