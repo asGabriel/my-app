@@ -7,7 +7,7 @@ import { categoryIcon } from '../../finance/categoryIcon';
 import { debtsPathForCategory } from '../../finance/debt';
 import { computeCategoryBreakdown, computeMix, MIX_LABELS, type OccKind } from '../../finance/monthEngine';
 import { DEBT_CATEGORY_LABELS } from '../../utils/constants';
-import { MonthChips } from './MonthChips';
+import { MonthStepper } from './MonthStepper';
 
 const MIX_COLOR: Record<OccKind, string> = {
   fixo: 'var(--color-chart-fixo)',
@@ -125,7 +125,7 @@ export function PainelTab() {
       </div>
 
       <div style={{ marginTop: 16 }}>
-        <MonthChips />
+        <MonthStepper />
       </div>
 
       <div style={{ padding: '20px 0 0' }}>

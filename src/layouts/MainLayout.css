@@ -30,6 +30,11 @@
     padding: 16px 16px calc(84px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
+  /* Acima da barra de abas fixa (altura ~72px + área segura). */
+  .sticky-footer {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+
   .controle-bottom-tabs {
     display: grid !important;
     /* uma coluna por item, qualquer que seja a quantidade de abas */
