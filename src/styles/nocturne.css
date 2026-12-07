@@ -13,6 +13,12 @@
   --color-accent: #9184d9;
   --color-divider: color-mix(in srgb, #e9e9ed 16%, transparent);
   --color-danger: #c9566a;
+  /* Tons de perigo: `-300` para texto (o `--color-danger` puro não tem
+     contraste suficiente em texto pequeno sobre o fundo), `-700`/`-900`
+     para borda e fundo de alertas. */
+  --color-danger-300: #f4a3b0;
+  --color-danger-700: #7a3846;
+  --color-danger-900: #3a1f28;
 
   --color-neutral-100: #f3f5fe;
   --color-neutral-200: #e4e7f5;
@@ -274,6 +280,45 @@ h1, h2, h3, h4, h5, h6 {
   border-color: var(--color-accent-600);
   background: var(--color-accent-900);
   color: var(--color-accent-200);
+}
+
+/* Seletor de 2–3 opções exclusivas (status dos débitos, tipo no "Novo"):
+   uma faixa com os botões em colunas iguais. */
+.segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.segmented > button {
+  min-height: 36px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-neutral-400);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.segmented > button[aria-pressed='true'] {
+  background: var(--color-accent-900);
+  color: var(--color-accent-100);
+  box-shadow: inset 0 0 0 1px var(--color-accent-700);
+}
+
+/* Rodapé que acompanha a rolagem e fica colado embaixo (resumo + botão de
+   confirmar do "Novo"). No mobile sobe acima da barra de abas (MainLayout.css). */
+.sticky-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 12px 0 14px;
+  background: var(--color-bg);
+  border-top: 1px solid var(--color-divider);
 }
 
 /* — cards — */

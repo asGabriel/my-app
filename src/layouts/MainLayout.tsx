@@ -10,13 +10,19 @@ interface NavItem {
   icon: string;
 }
 
+const NOVO_PATH = '/novo';
+
 const PRIMARY_NAV: NavItem[] = [
   { path: '/', label: 'Mês', icon: 'ph ph-calendar-dots' },
   { path: '/parcelas', label: 'Parcelas', icon: 'ph ph-chart-donut' },
   { path: '/painel', label: 'Painel', icon: 'ph ph-chart-bar' },
   { path: '/debitos', label: 'Débitos', icon: 'ph ph-list-bullets' },
-  { path: '/novo', label: 'Novo', icon: 'ph ph-plus-circle' },
+  { path: NOVO_PATH, label: 'Novo', icon: 'ph ph-plus-circle' },
 ];
+
+/** No mobile o "Novo" vira o botão "+" no centro da barra de abas. */
+const MOBILE_NAV: NavItem[] = ['/', '/parcelas', NOVO_PATH, '/painel', '/debitos']
+  .map((path) => PRIMARY_NAV.find((item) => item.path === path)!);
 
 // Extrato, Cadastros e Configurações removidos do menu por hora
 // (a pedido do Gabriel) — as telas continuam no repo, só não estão roteadas
@@ -94,8 +100,26 @@ export function MainLayout() {
         </main>
 
         <nav className="controle-bottom-tabs">
-          {PRIMARY_NAV.map((item) => {
+          {MOBILE_NAV.map((item) => {
             const active = location.pathname === item.path;
+            if (item.path === NOVO_PATH) {
+              return (
+                <button
+                  key={item.path}
+                  onClick={() => go(item.path)}
+                  aria-label="Novo lançamento"
+                  aria-current={active ? 'page' : undefined}
+                  style={{
+                    justifySelf: 'center', alignSelf: 'center', width: 48, height: 48, borderRadius: 16, border: 0,
+                    cursor: 'pointer', display: 'grid', placeItems: 'center', fontSize: 22,
+                    background: active ? 'var(--color-accent-300)' : 'var(--color-accent-500)', color: 'var(--color-bg)',
+                    boxShadow: '0 6px 16px rgba(0, 0, 0, 0.45)',
+                  }}
+                >
+                  <i className="ph ph-plus" />
+                </button>
+              );
+            }
             return (
               <button
                 key={item.path}

@@ -27,7 +27,6 @@ export interface MonthOption {
   year: number;
   month0: number;
   isCurrent: boolean;
-  chip: string;
 }
 
 export type DetailState = { occurrence: Occurrence; year: number; month0: number };
@@ -75,7 +74,6 @@ export function FinanceMonthProvider({ children }: { children: ReactNode }) {
         year: d.year(),
         month0: d.month(),
         isCurrent: i === 0,
-        chip: MESES_CURTOS[d.month()] + (i === -MONTHS_BACK_CHIP || d.month() === 0 ? ` ${String(d.year()).slice(2)}` : ''),
       });
     }
     return list;

@@ -15,7 +15,7 @@ import { money, short } from '../../finance/format';
 import { categoryIcon } from '../../finance/categoryIcon';
 import { KIND_LABELS, type CashMovement, type Occurrence } from '../../finance/monthEngine';
 import { useCashMovement } from '../../finance/useCashMovement';
-import { MonthChips } from './MonthChips';
+import { MonthStepper } from './MonthStepper';
 
 interface OccGroup {
   label: string;
@@ -23,33 +23,39 @@ interface OccGroup {
   sum: number;
   /** Grupo do que já foi pago — começa recolhido, o foco é o que falta. */
   paid: boolean;
+  /** Grupo do que venceu e não foi pago — título e linhas em tom de alerta. */
+  late: boolean;
 }
 
 /** Itens mostrados num grupo aberto antes do "Ver mais". */
 const GROUP_PREVIEW = 5;
 
+/** O que falta pagar vem primeiro (o que venceu no topo); o que já foi pago
+ * fica por último, recolhido. */
 function groupOccurrences(occurrences: Occurrence[], isNow: boolean, isPast: boolean, todayDate: number): OccGroup[] {
   const sum = (items: Occurrence[]) => items.reduce((s, o) => s + o.amount, 0);
-
-  if (isNow) {
-    const buckets: Occurrence[][] = [[], [], []];
-    occurrences.forEach((o) => {
-      if (o.isPaid) buckets[0].push(o);
-      else if (o.dueDay <= todayDate + 7) buckets[1].push(o);
-      else buckets[2].push(o);
-    });
-    const labels = ['Já saiu da conta', 'Nos próximos 7 dias', 'Depois neste mês'];
-    return buckets
-      .map((items, i) => ({ label: labels[i], items, sum: sum(items), paid: i === 0 }))
-      .filter((g) => g.items.length > 0);
-  }
+  const group = (label: string, items: Occurrence[], flags: { paid?: boolean; late?: boolean } = {}): OccGroup => ({
+    label, items, sum: sum(items), paid: flags.paid ?? false, late: flags.late ?? false,
+  });
 
   const paid = occurrences.filter((o) => o.isPaid);
   const unpaid = occurrences.filter((o) => !o.isPaid);
   const groups: OccGroup[] = [];
-  if (paid.length) groups.push({ label: 'Pago', items: paid, sum: sum(paid), paid: true });
-  if (unpaid.length) groups.push({ label: isPast ? 'Em atraso' : 'Programado', items: unpaid, sum: sum(unpaid), paid: false });
-  return groups;
+
+  if (isNow) {
+    groups.push(
+      group('Vencidas', unpaid.filter((o) => o.dueDay < todayDate), { late: true }),
+      group('Nos próximos 7 dias', unpaid.filter((o) => o.dueDay >= todayDate && o.dueDay <= todayDate + 7)),
+      group('Depois neste mês', unpaid.filter((o) => o.dueDay > todayDate + 7)),
+      group('Já saiu da conta', paid, { paid: true }),
+    );
+  } else {
+    groups.push(
+      group(isPast ? 'Em atraso' : 'Programado', unpaid, { late: isPast }),
+      group('Pago', paid, { paid: true }),
+    );
+  }
+  return groups.filter((g) => g.items.length > 0);
 }
 
 /** "de janeiro" quando todas as antecipadas vencem no mesmo mês, senão "de meses seguintes". */
@@ -61,6 +67,8 @@ function antecipadasDe(m: CashMovement): string {
 
 interface OccRowProps {
   occurrence: Occurrence;
+  /** Dias de atraso, quando a ocorrência venceu e não foi paga. */
+  daysLate: number | null;
   open: SwipeSide | null;
   onOpenChange: (side: SwipeSide | null) => void;
   onPay: () => void;
@@ -70,7 +78,7 @@ interface OccRowProps {
 }
 
 /** Tocar abre o detalhe; deslizar mostra as ações do débito. */
-function OccRow({ occurrence, open, onOpenChange, onPay, onTap, onEdit, onDelete }: OccRowProps) {
+function OccRow({ occurrence, daysLate, open, onOpenChange, onPay, onTap, onEdit, onDelete }: OccRowProps) {
   const { privado } = useFinanceMonth();
   const o = occurrence;
   const canPay = !o.isPaid;
@@ -106,9 +114,15 @@ function OccRow({ occurrence, open, onOpenChange, onPay, onTap, onEdit, onDelete
           <div style={{ fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {o.name}
           </div>
-          <div style={{ fontSize: 11.5, color: 'var(--color-neutral-500)', marginTop: 2 }}>
-            dia {o.dueDay} · {KIND_LABELS[o.kind]}
-          </div>
+          {daysLate !== null ? (
+            <div style={{ fontSize: 11.5, color: 'var(--color-danger-300)', fontWeight: 500, marginTop: 2 }}>
+              venceu dia {o.dueDay} · {daysLate === 1 ? '1 dia' : `${daysLate} dias`} de atraso
+            </div>
+          ) : (
+            <div style={{ fontSize: 11.5, color: 'var(--color-neutral-500)', marginTop: 2 }}>
+              dia {o.dueDay} · {KIND_LABELS[o.kind]}
+            </div>
+          )}
         </div>
         <div style={{ textAlign: 'right', display: 'flex', alignItems: 'center', gap: 8 }}>
           <div>
@@ -195,6 +209,9 @@ export function MesTab() {
 
   const daysInMonth = dayjs(new Date(year, month0, 1)).daysInMonth();
 
+  const daysLateOf = (o: Occurrence) =>
+    Math.max(1, today.startOf('day').diff(dayjs(new Date(year, month0, o.dueDay)), 'day'));
+
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -228,7 +245,7 @@ export function MesTab() {
       </div>
 
       <div style={{ marginTop: 16 }}>
-        <MonthChips />
+        <MonthStepper />
       </div>
 
       <div style={{ padding: '20px 0 0' }}>
@@ -238,7 +255,7 @@ export function MesTab() {
         <div
           style={{
             fontFamily: 'var(--font-heading)', fontWeight: 500, fontSize: 40, letterSpacing: '-0.03em',
-            lineHeight: 1.1, marginTop: 6, color: totals.livre < 0 ? 'var(--color-accent-300)' : 'var(--color-text)',
+            lineHeight: 1.1, marginTop: 6, color: totals.livre < 0 ? 'var(--color-danger-300)' : 'var(--color-text)',
           }}
         >
           {money(totals.livre, privado)}
@@ -300,10 +317,11 @@ export function MesTab() {
         </button>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 18 }}>
+      {/* Quatro números lado a lado; a contagem de cada um fica no título (tooltip). */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6, marginTop: 18 }}>
         {[
-          { label: 'Custo fixo', value: short(totals.fixos, privado), note: `${totals.nFix} regras sem fim` },
-          { label: 'Variáveis', value: short(totals.variaveis, privado), note: `${totals.nVar} contas que oscilam` },
+          { label: 'Fixo', value: short(totals.fixos, privado), note: `${totals.nFix} regras sem fim` },
+          { label: 'Variável', value: short(totals.variaveis, privado), note: `${totals.nVar} contas que oscilam` },
           { label: 'Parcelas', value: short(totals.parcelas, privado), note: `${totals.nParc} com fim marcado` },
           // Abre as receitas do mês (lista, edição e exclusão).
           { label: 'Renda', value: short(totals.renda, privado), note: 'entradas do mês', onClick: () => setShowIncomes(true) },
@@ -317,27 +335,36 @@ export function MesTab() {
               onClick: b.onClick,
               onKeyDown: (e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && b.onClick(),
             })}
-            style={{ padding: '11px 12px 12px', cursor: b.onClick ? 'pointer' : undefined }}
+            title={b.note}
+            style={{ padding: '9px 8px 10px', gap: 0, minWidth: 0, cursor: b.onClick ? 'pointer' : undefined }}
           >
             <div className="card-kicker" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               {b.label}
-              {b.onClick && <i className="ph ph-caret-right" style={{ fontSize: 12 }} />}
+              {b.onClick && <i className="ph ph-caret-right" style={{ fontSize: 11 }} />}
             </div>
-            <div style={{ fontSize: 16, fontWeight: 500, marginTop: 5, letterSpacing: '-0.015em' }}>{b.value}</div>
-            <div style={{ fontSize: 11, color: 'var(--color-neutral-500)', marginTop: 3 }}>{b.note}</div>
+            <div
+              style={{
+                fontSize: 14, fontWeight: 500, marginTop: 4, letterSpacing: '-0.015em',
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              }}
+            >
+              {b.value}
+            </div>
           </div>
         ))}
       </div>
 
+      {/* Só aparece em situação de risco (o mês tranquilo não tem aviso). */}
       {alerta && (
         <div
+          role="alert"
           style={{
             display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: 16, padding: '12px 13px',
-            borderRadius: 'var(--radius-md)', background: 'var(--color-accent-900)', border: '1px solid var(--color-accent-700)',
+            borderRadius: 'var(--radius-md)', background: 'var(--color-danger-900)', border: '1px solid var(--color-danger-700)',
           }}
         >
-          <i className={alerta.icon} style={{ color: 'var(--color-accent-300)', fontSize: 16, lineHeight: 1.35 }} />
-          <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--color-accent-200)' }}>{alerta.text}</div>
+          <i className={alerta.icon} style={{ color: 'var(--color-danger-300)', fontSize: 16, lineHeight: 1.35 }} />
+          <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--color-neutral-100)' }}>{alerta.text}</div>
         </div>
       )}
 
@@ -373,10 +400,16 @@ export function MesTab() {
                   fontFamily: 'inherit', textAlign: 'left',
                 }}
               >
-                <span className="section-kicker" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span
+                  className="section-kicker"
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 6,
+                    ...(g.late && { color: 'var(--color-danger-300)', fontWeight: 600 }),
+                  }}
+                >
                   <i className={open ? 'ph ph-caret-down' : 'ph ph-caret-right'} style={{ fontSize: 11 }} />
                   {g.label}
-                  <span style={{ color: 'var(--color-neutral-500)' }}>· {g.items.length}</span>
+                  <span style={{ color: g.late ? 'var(--color-danger-300)' : 'var(--color-neutral-500)' }}>· {g.items.length}</span>
                 </span>
                 <span style={{ fontSize: 12, color: 'var(--color-neutral-500)' }}>{short(g.sum, privado)}</span>
               </button>
@@ -384,6 +417,7 @@ export function MesTab() {
                 <OccRow
                   key={o.key}
                   occurrence={o}
+                  daysLate={g.late ? daysLateOf(o) : null}
                   open={swiped?.key === o.key ? swiped.side : null}
                   onOpenChange={(side) => setSwiped(side ? { key: o.key, side } : null)}
                   onPay={() => openPay(o, year, month0)}

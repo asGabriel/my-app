@@ -3,19 +3,21 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   schemas, useFinanceDebtParents, useFinanceDebts, useFinanceLists,
-  type Debt, type DebtCategory, type DebtFilters, type DebtList, type ExpenseType,
+  type Debt, type DebtCategory, type DebtFilters, type ExpenseType,
 } from '../../api';
 import { DEBTS_CATEGORY_PARAM, debtAmounts, installmentCountOf, isInstallment, isOpen, isSettled, parentOf } from '../../finance/debt';
 import { useFinanceMonth, MESES_LONGOS } from '../../finance/FinanceMonthContext';
 import { occurrenceFromDebt } from '../../finance/monthEngine';
 import { money, short } from '../../finance/format';
 import { categoryIcon } from '../../finance/categoryIcon';
-import { DEBT_CATEGORY_LABELS, DEBT_CATEGORY_OPTIONS, EXPENSE_TYPE_LABELS, EXPENSE_TYPE_OPTIONS } from '../../utils/constants';
+import { DEBT_CATEGORY_LABELS, DEBT_CATEGORY_OPTIONS, EXPENSE_TYPE_LABELS } from '../../utils/constants';
 import { DebtEditSheet } from '../../components/DebtEditSheet';
 import { DebtDeleteSheet } from '../../components/DebtDeleteSheet';
+import { DebtFiltersSheet } from '../../components/DebtFiltersSheet';
+import { EMPTY_SHEET_FILTERS, countSheetFilters, type DebtSheetFilters } from '../../finance/debtFilters';
 import { SwipeableRow, type SwipeSide } from '../../components/SwipeableRow';
 import { debtSwipeActions } from '../../finance/debtSwipeActions';
-import { MonthChips } from './MonthChips';
+import { MonthStepper } from './MonthStepper';
 
 type StatusFilter = 'all' | 'open' | 'settled';
 
@@ -25,14 +27,19 @@ const STATUS_OPTIONS: { v: StatusFilter; label: string }[] = [
   { v: 'settled', label: 'Quitadas' },
 ];
 
-/** `null` = "Todos". Qualquer outro valor é o `id` de uma lista. */
-type ListFilter = string | null;
+type SortKey = 'due' | 'amount' | 'name';
+
+const SORT_OPTIONS: { v: SortKey; label: string }[] = [
+  { v: 'due', label: 'Vencimento' },
+  { v: 'amount', label: 'Maior valor' },
+  { v: 'name', label: 'Nome' },
+];
 
 /** Lista plana do mês selecionado: débitos comuns + parcelas (filhas) que
  * vencem nele. Com filtro de data o backend já deixa o pai do parcelamento de
  * fora (ele não tem `due_date`), então o pai é buscado à parte (ver DebtsTab).
- * Status, lista, tipo e categoria são filtrados no cliente sobre o mês inteiro, para os chips
- * de lista/categoria não sumirem/aparecerem ao trocar os outros filtros. */
+ * Status, lista, tipo e categoria são filtrados no cliente sobre o mês inteiro, para as opções
+ * de lista/categoria do sheet não sumirem/aparecerem ao trocar os outros filtros. */
 function buildFilters(year: number, month0: number): DebtFilters {
   const first = dayjs(new Date(year, month0, 1));
   return {
@@ -44,7 +51,7 @@ function buildFilters(year: number, month0: number): DebtFilters {
 
 /** Minúsculo e sem acento, para a busca casar "agua" com "Água". */
 function normalize(text: string): string {
-  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
 function matchesStatus(debt: Debt, filter: StatusFilter): boolean {
@@ -53,80 +60,66 @@ function matchesStatus(debt: Debt, filter: StatusFilter): boolean {
   return true;
 }
 
-/** Chips de tipo (fixa/variável) e de categoria: ao contrário da lista não há
- * um chip "Todos" — tocar no chip ativo desmarca. Categorias só aparecem se
- * tiverem algum débito no mês. */
-function TypeAndCategoryChips({
-  categories, category, onCategoryChange, expenseType, onExpenseTypeChange,
-}: {
-  categories: DebtCategory[];
-  category: DebtCategory | null;
-  onCategoryChange: (v: DebtCategory | null) => void;
-  expenseType: ExpenseType | null;
-  onExpenseTypeChange: (v: ExpenseType | null) => void;
-}) {
-  return (
-    <div className="mzs" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2, marginTop: 8 }}>
-      {EXPENSE_TYPE_OPTIONS.map((o) => (
-        <button
-          key={o.value}
-          onClick={() => onExpenseTypeChange(expenseType === o.value ? null : o.value)}
-          className={expenseType === o.value ? 'pill pill-active' : 'pill'}
-          aria-pressed={expenseType === o.value}
-          style={{ flex: '0 0 auto' }}
-        >
-          {o.label}
-        </button>
-      ))}
-      {categories.length > 0 && (
-        <span aria-hidden style={{ flex: '0 0 auto', width: 1, margin: '4px 2px', background: 'var(--color-divider)' }} />
-      )}
-      {categories.map((c) => (
-        <button
-          key={c}
-          onClick={() => onCategoryChange(category === c ? null : c)}
-          className={category === c ? 'pill pill-active' : 'pill'}
-          aria-pressed={category === c}
-          style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 5 }}
-        >
-          <i className={categoryIcon(c)} style={{ fontSize: 13 }} />
-          {DEBT_CATEGORY_LABELS[c]}
-        </button>
-      ))}
-    </div>
-  );
+function matchesSheet(debt: Debt, f: DebtSheetFilters): boolean {
+  return (f.listId === null || debt.listId === f.listId)
+    && (f.expenseType === null || debt.expenseType === f.expenseType)
+    && (f.category === null || debt.category === f.category);
 }
 
-/** Chips de lista, no estilo dos filtros do WhatsApp: "Todos" + só as listas
- * que têm algum débito no mês. Sem nenhuma lista no mês, a linha nem aparece. */
-function ListChips({ lists, value, onChange }: { lists: DebtList[]; value: ListFilter; onChange: (v: ListFilter) => void }) {
-  if (lists.length === 0) return null;
-
-  const options: { v: ListFilter; label: string }[] = [
-    { v: null, label: 'Todos' },
-    ...lists.map((l) => ({ v: l.id, label: l.name })),
-  ];
-
-  return (
-    <div className="mzs" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2, marginTop: 12 }}>
-      {options.map((o) => (
-        <button
-          key={o.v ?? 'all'}
-          onClick={() => onChange(o.v)}
-          className={value === o.v ? 'pill pill-active' : 'pill'}
-          style={{ flex: '0 0 auto' }}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
+/** A API já devolve por vencimento (ORDER BY due_date ASC); as outras ordens
+ * são aplicadas aqui, dentro de cada grupo. */
+function sortDebts(debts: Debt[], key: SortKey): Debt[] {
+  if (key === 'due') return debts;
+  const sorted = [...debts];
+  if (key === 'amount') sorted.sort((a, b) => debtAmounts(b).total - debtAmounts(a).total);
+  else sorted.sort((a, b) => a.description.localeCompare(b.description, 'pt-BR'));
+  return sorted;
 }
 
-function DebtTag({ debt, privado }: { debt: Debt; privado: boolean }) {
+/** Dias desde o vencimento; `null` se ainda não venceu (ou não tem data). */
+function daysLateOf(debt: Debt, today: dayjs.Dayjs): number | null {
+  if (!debt.dueDate) return null;
+  const diff = today.diff(dayjs(debt.dueDate), 'day');
+  return diff > 0 ? diff : null;
+}
+
+interface DebtGroup {
+  key: string;
+  label: string;
+  debts: Debt[];
+  late: boolean;
+}
+
+/** Débitos não quitados por proximidade do vencimento: vencidos no topo. */
+function groupByDue(debts: Debt[], today: dayjs.Dayjs): DebtGroup[] {
+  const weekEnd = today.add(7, 'day');
+  const late: Debt[] = [];
+  const week: Debt[] = [];
+  const later: Debt[] = [];
+  debts.forEach((d) => {
+    const due = d.dueDate ? dayjs(d.dueDate) : null;
+    if (due && due.isBefore(today, 'day')) late.push(d);
+    else if (due && !due.isAfter(weekEnd, 'day')) week.push(d);
+    else later.push(d);
+  });
+  return [
+    { key: 'late', label: 'Vencidos', debts: late, late: true },
+    { key: 'week', label: 'Próximos 7 dias', debts: week, late: false },
+    { key: 'later', label: 'Depois', debts: later, late: false },
+  ].filter((g) => g.debts.length > 0);
+}
+
+function DebtTag({ debt, privado, daysLate }: { debt: Debt; privado: boolean; daysLate: number | null }) {
   const { remaining, paid } = debtAmounts(debt);
   if (isSettled(debt)) return <span style={{ color: 'var(--color-neutral-500)' }}>quitada</span>;
   if (paid > 0.01) return <span style={{ color: 'var(--color-accent-300)' }}>falta {short(remaining, privado)}</span>;
+  if (daysLate !== null) {
+    return (
+      <span style={{ color: 'var(--color-danger-300)', fontWeight: 500 }}>
+        {daysLate === 1 ? '1 dia' : `${daysLate} dias`} de atraso
+      </span>
+    );
+  }
   return <span style={{ color: 'var(--color-neutral-500)' }}>em aberto</span>;
 }
 
@@ -148,6 +141,7 @@ interface DebtRowProps {
   parent?: Debt;
   listName?: string;
   privado: boolean;
+  daysLate: number | null;
   open: SwipeSide | null;
   onOpenChange: (side: SwipeSide | null) => void;
   onEdit: () => void;
@@ -156,7 +150,7 @@ interface DebtRowProps {
 }
 
 /** Ações por deslize (ver `debtSwipeActions`); tocar na linha também edita. */
-function DebtRow({ debt, parent, listName, privado, open, onOpenChange, onEdit, onPay, onDelete }: DebtRowProps) {
+function DebtRow({ debt, parent, listName, privado, daysLate, open, onOpenChange, onEdit, onPay, onDelete }: DebtRowProps) {
   const settled = isSettled(debt);
 
   const { startActions, endActions } = debtSwipeActions({ canPay: !settled, onPay, onEdit, onDelete });
@@ -193,27 +187,51 @@ function DebtRow({ debt, parent, listName, privado, open, onOpenChange, onEdit, 
           <div style={{ fontSize: 14, fontWeight: 500, letterSpacing: '-0.01em' }}>
             {money(debtAmounts(debt).total, privado)}
           </div>
-          <div style={{ fontSize: 11, marginTop: 2 }}><DebtTag debt={debt} privado={privado} /></div>
+          <div style={{ fontSize: 11, marginTop: 2 }}><DebtTag debt={debt} privado={privado} daysLate={daysLate} /></div>
         </div>
       </div>
     </SwipeableRow>
   );
 }
 
+/** Cabeçalho recolhível de um grupo da lista ("Vencidos · 2 ... R$ 640"). */
+function GroupHeader({ label, count, sum, late, open, onToggle }: {
+  label: string; count: number; sum: string; late?: boolean; open?: boolean; onToggle?: () => void;
+}) {
+  const color = late ? 'var(--color-danger-300)' : undefined;
+  const content = (
+    <>
+      <span className="section-kicker" style={{ display: 'flex', alignItems: 'center', gap: 6, color, fontWeight: late ? 600 : undefined }}>
+        {onToggle && <i className={open ? 'ph ph-caret-down' : 'ph ph-caret-right'} style={{ fontSize: 11 }} />}
+        {label}
+        <span style={{ color: color ?? 'var(--color-neutral-500)' }}>· {count}</span>
+      </span>
+      <span style={{ fontSize: 12, color: 'var(--color-neutral-500)' }}>{sum}</span>
+    </>
+  );
+  const style = {
+    display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', width: '100%',
+    padding: '0 0 6px', border: 0, background: 'transparent', color: 'inherit', fontFamily: 'inherit', textAlign: 'left',
+  } as const;
+  return onToggle
+    ? <button onClick={onToggle} aria-expanded={open} style={{ ...style, cursor: 'pointer' }}>{content}</button>
+    : <div style={style}>{content}</div>;
+}
+
 export function DebtsTab() {
   const { privado, togglePrivado, selected, openPay } = useFinanceMonth();
   const { year, month0 } = selected;
   const [filter, setFilter] = useState<StatusFilter>('all');
-  const [listFilter, setListFilter] = useState<ListFilter>(null);
+  const [sort, setSort] = useState<SortKey>('due');
   const [search, setSearch] = useState('');
   // O Painel abre os débitos de uma categoria (`/debitos?categoria=FOOD`);
   // a URL só pré-seleciona — depois o filtro é estado local, como os demais.
   const [searchParams] = useSearchParams();
-  const [categoryFilter, setCategoryFilter] = useState<DebtCategory | null>(() => {
+  const [sheetFilters, setSheetFilters] = useState<DebtSheetFilters>(() => {
     const parsed = schemas.DebtCategory.safeParse(searchParams.get(DEBTS_CATEGORY_PARAM));
-    return parsed.success ? parsed.data : null;
+    return { ...EMPTY_SHEET_FILTERS, category: parsed.success ? parsed.data : null };
   });
-  const [expenseTypeFilter, setExpenseTypeFilter] = useState<ExpenseType | null>(null);
+  const [showFilters, setShowFilters] = useState(false);
   // Grupo de quitadas: `null` = sem escolha do usuário — fechado, mas abre
   // sozinho durante uma busca para os resultados quitados não ficarem escondidos.
   const [settledOpen, setSettledOpen] = useState<boolean | null>(null);
@@ -225,8 +243,8 @@ export function DebtsTab() {
   const { data: allLists } = useFinanceLists();
   const lists = useMemo(() => allLists ?? [], [allLists]);
   const listsById = useMemo(() => new Map(lists.map((l) => [l.id, l])), [lists]);
+  const today = useMemo(() => dayjs().startOf('day'), []);
 
-  // A API já devolve por vencimento (ORDER BY due_date ASC).
   const monthDebts = useMemo(() => data ?? [], [data]);
 
   // Só as listas com débito no mês, na ordem de criação que a API devolve.
@@ -235,63 +253,72 @@ export function DebtsTab() {
     return lists.filter((l) => used.has(l.id));
   }, [monthDebts, lists]);
 
-  // Lista selecionada que não existe no mês novo cai para "Todos".
-  const activeList = monthLists.some((l) => l.id === listFilter) ? listFilter : null;
-
   // Só as categorias com débito no mês, na ordem do cadastro.
   const monthCategories = useMemo(() => {
     const used = new Set(monthDebts.map((d) => d.category));
     return DEBT_CATEGORY_OPTIONS.map((o) => o.value).filter((c) => used.has(c));
   }, [monthDebts]);
 
-  // Mesma regra da lista: categoria sem débito no mês novo é desmarcada.
-  const activeCategory = categoryFilter && monthCategories.includes(categoryFilter) ? categoryFilter : null;
+  // Lista/categoria sem débito no mês novo é desmarcada (cai para "todas").
+  const activeSheet: DebtSheetFilters = useMemo(() => ({
+    listId: monthLists.some((l) => l.id === sheetFilters.listId) ? sheetFilters.listId : null,
+    expenseType: sheetFilters.expenseType,
+    category: sheetFilters.category && monthCategories.includes(sheetFilters.category) ? sheetFilters.category : null,
+  }), [sheetFilters, monthLists, monthCategories]);
+  const sheetCount = countSheetFilters(activeSheet);
 
   const query = normalize(search.trim());
-  const hasFilters = filter !== 'all' || activeList !== null || activeCategory !== null || expenseTypeFilter !== null;
+  const hasFilters = filter !== 'all' || sheetCount > 0;
 
   const clearFilters = () => {
     setFilter('all');
-    setListFilter(null);
-    setCategoryFilter(null);
-    setExpenseTypeFilter(null);
+    setSheetFilters(EMPTY_SHEET_FILTERS);
     setSearch('');
   };
 
-  const debts = useMemo(
-    () => monthDebts.filter(
-      (d) => matchesStatus(d, filter)
-        && (activeList === null || d.listId === activeList)
-        && (activeCategory === null || d.category === activeCategory)
-        && (expenseTypeFilter === null || d.expenseType === expenseTypeFilter)
-        && (query === '' || normalize(d.description).includes(query))
-    ),
-    [monthDebts, filter, activeList, activeCategory, expenseTypeFilter, query]
+  // Também usado pelo sheet para prever quantos débitos um rascunho de filtros mostraria.
+  const filterDebts = (f: DebtSheetFilters) => monthDebts.filter(
+    (d) => matchesStatus(d, filter) && matchesSheet(d, f) && (query === '' || normalize(d.description).includes(query))
   );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const debts = useMemo(() => filterDebts(activeSheet), [monthDebts, filter, activeSheet, query]);
 
-  // Com o filtro "Todas", as quitadas vão para um grupo recolhível no topo;
-  // nos outros filtros a lista já é de um status só e fica plana.
-  const groupSettled = filter === 'all';
-  const mainDebts = useMemo(() => (groupSettled ? debts.filter((d) => !isSettled(d)) : debts), [debts, groupSettled]);
-  const settledDebts = useMemo(() => (groupSettled ? debts.filter(isSettled) : []), [debts, groupSettled]);
-  const settledSum = useMemo(() => settledDebts.reduce((s, d) => s + debtAmounts(d).total, 0), [settledDebts]);
+  // Chips dos filtros do sheet que estão valendo, cada um removível.
+  const activeChips: { key: keyof DebtSheetFilters; label: string }[] = [
+    activeSheet.listId !== null && { key: 'listId' as const, label: listsById.get(activeSheet.listId)?.name ?? 'Lista' },
+    activeSheet.expenseType !== null && { key: 'expenseType' as const, label: EXPENSE_TYPE_LABELS[activeSheet.expenseType] },
+    activeSheet.category !== null && { key: 'category' as const, label: DEBT_CATEGORY_LABELS[activeSheet.category] },
+  ].filter((c): c is { key: keyof DebtSheetFilters; label: string } => Boolean(c));
+
+  // Com "Quitadas" a lista é plana; nos outros status os não quitados são
+  // agrupados por vencimento e as quitadas (em "Todas") vão para o fim, recolhidas.
+  const flat = filter === 'settled';
+  const openGroups = useMemo(
+    () => (flat ? [] : groupByDue(debts.filter((d) => !isSettled(d)), today)),
+    [debts, flat, today]
+  );
+  const settledDebts = useMemo(() => (flat ? [] : debts.filter(isSettled)), [debts, flat]);
   const showSettled = settledOpen ?? query !== '';
+  const sumOf = (items: Debt[]) => items.reduce((s, d) => s + debtAmounts(d).total, 0);
 
   // Pais dos parcelamentos que aparecem no mês (total/restante da compra).
   const { parentsById } = useFinanceDebtParents(debts);
 
-  const totals = useMemo(
-    () => debts.reduce(
-      (acc, d) => {
-        const { total, remaining } = debtAmounts(d);
-        return { total: acc.total + total, remaining: acc.remaining + remaining };
-      },
-      { total: 0, remaining: 0 }
-    ),
-    [debts]
+  const totals = debts.reduce(
+    (acc, d) => {
+      const { total, remaining } = debtAmounts(d);
+      return { total: acc.total + total, remaining: acc.remaining + remaining };
+    },
+    { total: 0, remaining: 0 }
   );
 
-  const renderRow = (d: Debt) => {
+  const countBy = {
+    list: (id: string) => monthDebts.filter((d) => d.listId === id).length,
+    expenseType: (t: ExpenseType) => monthDebts.filter((d) => d.expenseType === t).length,
+    category: (c: DebtCategory) => monthDebts.filter((d) => d.category === c).length,
+  };
+
+  const renderRow = (d: Debt, late = false) => {
     const parent = parentOf(d, parentsById);
     return (
       <DebtRow
@@ -299,8 +326,9 @@ export function DebtsTab() {
         debt={d}
         parent={parent}
         // Com uma lista filtrada o nome seria redundante em toda linha.
-        listName={activeList === null && d.listId ? listsById.get(d.listId)?.name : undefined}
+        listName={activeSheet.listId === null && d.listId ? listsById.get(d.listId)?.name : undefined}
         privado={privado}
+        daysLate={late ? daysLateOf(d, today) : null}
         open={swiped?.id === d.id ? swiped.side : null}
         onOpenChange={(side) => setSwiped(side ? { id: d.id, side } : null)}
         onEdit={() => setEditing(d)}
@@ -326,62 +354,108 @@ export function DebtsTab() {
       </div>
 
       <div style={{ marginTop: 16 }}>
-        <MonthChips />
+        <MonthStepper />
       </div>
 
-      <ListChips lists={monthLists} value={activeList} onChange={setListFilter} />
+      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+        <div style={{ position: 'relative', flex: '1 1 auto', minWidth: 0 }}>
+          <i
+            className="ph ph-magnifying-glass"
+            style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-neutral-500)', pointerEvents: 'none' }}
+          />
+          <input
+            className="input"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar débito"
+            aria-label="Buscar débito"
+            style={{ paddingLeft: 32, height: 40 }}
+          />
+        </div>
+        <button
+          className={sheetCount > 0 ? 'btn btn-secondary pill-active' : 'btn btn-secondary'}
+          onClick={() => setShowFilters(true)}
+          aria-label={sheetCount > 0 ? `Filtros, ${sheetCount} ativos` : 'Filtros'}
+          style={{ flex: '0 0 auto', height: 40, display: 'flex', alignItems: 'center', gap: 6 }}
+        >
+          <i className="ph ph-sliders-horizontal" style={{ fontSize: 15 }} />
+          Filtros
+          {sheetCount > 0 && (
+            <span
+              style={{
+                minWidth: 18, height: 18, borderRadius: 999, background: 'var(--color-accent-400)', color: 'var(--color-bg)',
+                fontSize: 11, fontWeight: 600, display: 'grid', placeItems: 'center',
+              }}
+            >
+              {sheetCount}
+            </span>
+          )}
+        </button>
+      </div>
 
-      <div className="mzs" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2, marginTop: 12 }}>
+      <div className="segmented" role="group" aria-label="Status" style={{ marginTop: 10 }}>
         {STATUS_OPTIONS.map((o) => (
-          <button
-            key={o.v}
-            onClick={() => setFilter(o.v)}
-            className={filter === o.v ? 'pill pill-active' : 'pill'}
-            style={{ flex: '0 0 auto' }}
-          >
+          <button key={o.v} onClick={() => setFilter(o.v)} aria-pressed={filter === o.v}>
             {o.label}
           </button>
         ))}
       </div>
 
-      <TypeAndCategoryChips
-        categories={monthCategories}
-        category={activeCategory}
-        onCategoryChange={setCategoryFilter}
-        expenseType={expenseTypeFilter}
-        onExpenseTypeChange={setExpenseTypeFilter}
-      />
+      {activeChips.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 10 }}>
+          {activeChips.map((c) => (
+            <button
+              key={c.key}
+              className="pill pill-active"
+              onClick={() => setSheetFilters((f) => ({ ...f, [c.key]: null }))}
+              aria-label={`Remover filtro ${c.label}`}
+              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            >
+              {c.label}
+              <i className="ph ph-x" style={{ fontSize: 11 }} />
+            </button>
+          ))}
+          <button
+            className="btn btn-ghost"
+            onClick={() => setSheetFilters(EMPTY_SHEET_FILTERS)}
+            style={{ fontSize: 12, padding: '4px 6px', color: 'var(--color-accent-300)' }}
+          >
+            Limpar
+          </button>
+        </div>
+      )}
 
-      <div style={{ position: 'relative', marginTop: 12 }}>
-        <i
-          className="ph ph-magnifying-glass"
-          style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-neutral-500)', pointerEvents: 'none' }}
-        />
-        <input
-          className="input"
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar débito"
-          aria-label="Buscar débito"
-          style={{ paddingLeft: 32 }}
-        />
+      <div
+        style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
+          marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--color-divider)',
+        }}
+      >
+        <div style={{ fontSize: 12.5, color: 'var(--color-neutral-400)', minWidth: 0 }}>
+          <span style={{ color: 'var(--color-text)', fontWeight: 500 }}>
+            {debts.length === 1 ? '1 débito' : `${debts.length} débitos`}
+          </span>
+          {' · '}{short(totals.total, privado)}{' · falta '}
+          <span style={{ color: 'var(--color-text)', fontWeight: 500 }}>{short(totals.remaining, privado)}</span>
+        </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--color-neutral-500)', flex: '0 0 auto' }}>
+          <i className="ph ph-sort-ascending" style={{ fontSize: 13 }} aria-hidden />
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as SortKey)}
+            aria-label="Ordenar por"
+            style={{
+              border: 0, background: 'transparent', color: 'var(--color-accent-300)', fontFamily: 'inherit',
+              fontSize: 12.5, cursor: 'pointer', colorScheme: 'dark',
+            }}
+          >
+            {SORT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+          </select>
+        </label>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 16 }}>
-        <div className="card" style={{ padding: '11px 12px 12px' }}>
-          <div className="card-kicker">Total</div>
-          <div style={{ fontSize: 16, fontWeight: 500, marginTop: 5, letterSpacing: '-0.015em' }}>{short(totals.total, privado)}</div>
-          <div style={{ fontSize: 11, color: 'var(--color-neutral-500)', marginTop: 3 }}>{debts.length} débitos</div>
-        </div>
-        <div className="card" style={{ padding: '11px 12px 12px' }}>
-          <div className="card-kicker">Falta pagar</div>
-          <div style={{ fontSize: 16, fontWeight: 500, marginTop: 5, letterSpacing: '-0.015em' }}>{short(totals.remaining, privado)}</div>
-          <div style={{ fontSize: 11, color: 'var(--color-neutral-500)', marginTop: 3 }}>vencendo em {MESES_LONGOS[month0]}</div>
-        </div>
-      </div>
-
-      <div style={{ marginTop: 18 }}>
+      <div style={{ marginTop: 14 }}>
         {isLoading ? (
           <div style={{ fontSize: 13, color: 'var(--color-neutral-500)', textAlign: 'center', padding: '24px 0' }}>Carregando…</div>
         ) : isError ? (
@@ -408,33 +482,46 @@ export function DebtsTab() {
               </div>
             )}
           </div>
+        ) : flat ? (
+          sortDebts(debts, sort).map((d) => renderRow(d))
         ) : (
           <>
+            {openGroups.map((g) => (
+              <div key={g.key} style={{ marginBottom: 18 }}>
+                <GroupHeader label={g.label} count={g.debts.length} sum={short(sumOf(g.debts), privado)} late={g.late} />
+                {sortDebts(g.debts, sort).map((d) => renderRow(d, g.late))}
+              </div>
+            ))}
             {settledDebts.length > 0 && (
-              <div style={{ marginBottom: mainDebts.length > 0 ? 18 : 0 }}>
-                <button
-                  onClick={() => setSettledOpen(!showSettled)}
-                  aria-expanded={showSettled}
-                  style={{
-                    display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', width: '100%',
-                    padding: '0 0 6px', border: 0, background: 'transparent', cursor: 'pointer', color: 'inherit',
-                    fontFamily: 'inherit', textAlign: 'left',
-                  }}
-                >
-                  <span className="section-kicker" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <i className={showSettled ? 'ph ph-caret-down' : 'ph ph-caret-right'} style={{ fontSize: 11 }} />
-                    Quitadas
-                    <span style={{ color: 'var(--color-neutral-500)' }}>· {settledDebts.length}</span>
-                  </span>
-                  <span style={{ fontSize: 12, color: 'var(--color-neutral-500)' }}>{short(settledSum, privado)}</span>
-                </button>
-                {showSettled && settledDebts.map(renderRow)}
+              <div>
+                <GroupHeader
+                  label="Quitadas"
+                  count={settledDebts.length}
+                  sum={short(sumOf(settledDebts), privado)}
+                  open={showSettled}
+                  onToggle={() => setSettledOpen(!showSettled)}
+                />
+                {showSettled && sortDebts(settledDebts, sort).map((d) => renderRow(d))}
               </div>
             )}
-            {mainDebts.map(renderRow)}
           </>
         )}
       </div>
+
+      {showFilters && (
+        <DebtFiltersSheet
+          lists={monthLists}
+          categories={monthCategories}
+          countBy={countBy}
+          value={activeSheet}
+          resultCount={(draft) => filterDebts(draft).length}
+          onApply={(next) => {
+            setSheetFilters(next);
+            setShowFilters(false);
+          }}
+          onClose={() => setShowFilters(false)}
+        />
+      )}
 
       {editing && (
         <DebtEditSheet
