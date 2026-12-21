@@ -392,3 +392,56 @@ IncomeFilters:
     endDate:
       type: string
       description: "Data (YYYY-MM-DD) — filtra por receivedDate"
+
+BalanceCheck:
+  type: object
+  description: >-
+    Saldo que o cliente informou ter (soma de todas as contas) no fechamento
+    do dia checkDate.
+  required:
+    - id
+    - clientId
+    - amount
+    - checkDate
+    - createdAt
+  properties:
+    id:
+      type: string
+      format: uuid
+    clientId:
+      type: string
+      format: uuid
+    amount:
+      type: string
+      description: "Decimal serializado como string; pode ser zero ou negativo"
+    checkDate:
+      type: string
+      description: "Data (YYYY-MM-DD)"
+    createdAt:
+      type: string
+      description: "DateTime string (RFC3339)"
+
+CreateBalanceCheckRequest:
+  type: object
+  required:
+    - amount
+    - checkDate
+  properties:
+    amount:
+      type: string
+      description: Decimal como string, no máximo 2 casas.
+    checkDate:
+      type: string
+      description: "Data local (YYYY-MM-DD)"
+
+BalanceCheckSnapshot:
+  type: object
+  properties:
+    latest:
+      allOf:
+        - $ref: "#/BalanceCheck"
+      nullable: true
+    previous:
+      allOf:
+        - $ref: "#/BalanceCheck"
+      nullable: true

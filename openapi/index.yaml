@@ -41,6 +41,12 @@ paths:
     $ref: "./paths/finance.yaml#/listIncomes"
   /finance/income/{incomeId}:
     $ref: "./paths/finance.yaml#/income"
+  /finance/balance-check:
+    $ref: "./paths/finance.yaml#/balanceChecks"
+  /finance/balance-check/latest:
+    $ref: "./paths/finance.yaml#/latestBalanceChecks"
+  /finance/balance-check/{balanceCheckId}:
+    $ref: "./paths/finance.yaml#/balanceCheck"
   /matchmaking/players/:
     $ref: "./paths/matchmaking.yaml#/players"
   /matchmaking/players/{playerId}:
@@ -118,6 +124,12 @@ components:
       $ref: "./schemas/finance.yaml#/UpdateIncomeRequest"
     IncomeFilters:
       $ref: "./schemas/finance.yaml#/IncomeFilters"
+    BalanceCheck:
+      $ref: "./schemas/finance.yaml#/BalanceCheck"
+    CreateBalanceCheckRequest:
+      $ref: "./schemas/finance.yaml#/CreateBalanceCheckRequest"
+    BalanceCheckSnapshot:
+      $ref: "./schemas/finance.yaml#/BalanceCheckSnapshot"
     Gender:
       $ref: "./schemas/matchmaking.yaml#/Gender"
     GameMode:
