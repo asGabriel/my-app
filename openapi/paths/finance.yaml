@@ -293,3 +293,70 @@ income:
     responses:
       "200":
         description: Receita excluída
+
+balanceChecks:
+  post:
+    operationId: createFinanceBalanceCheck
+    summary: Registra o saldo conferido (soma de todas as contas) num dia
+    description: >-
+      Sempre insere (histórico, sem upsert). O saldo vale como fechamento do
+      dia checkDate: pagamentos e receitas com data até checkDate já estão
+      dentro dele. checkDate é obrigatório e vai na data local do cliente.
+    tags:
+      - Finance
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/finance.yaml#/CreateBalanceCheckRequest"
+    responses:
+      "200":
+        description: Saldo registrado
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/finance.yaml#/BalanceCheck"
+
+latestBalanceChecks:
+  get:
+    operationId: latestFinanceBalanceChecks
+    summary: Saldo conferido mais recente e o anterior, a partir de startDate
+    description: >-
+      Considera só saldos ativos com checkDate >= startDate (o front manda o
+      dia 1 do mês, já que o saldo zera todo mês). Ordem: checkDate, depois
+      createdAt, mais recente primeiro.
+    tags:
+      - Finance
+    parameters:
+      - name: startDate
+        in: query
+        required: true
+        schema:
+          type: string
+          description: "Data (YYYY-MM-DD)"
+    responses:
+      "200":
+        description: Os dois saldos mais recentes do período
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/finance.yaml#/BalanceCheckSnapshot"
+
+balanceCheck:
+  delete:
+    operationId: deleteFinanceBalanceCheck
+    summary: Exclui um saldo conferido (módulo finance)
+    description: Soft delete; o anterior volta a ser a base.
+    tags:
+      - Finance
+    parameters:
+      - name: balanceCheckId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    responses:
+      "200":
+        description: Saldo excluído

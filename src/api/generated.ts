@@ -169,6 +169,25 @@ const UpdateIncomeRequest = z
   })
   .partial()
   .passthrough();
+const CreateBalanceCheckRequest = z
+  .object({ amount: z.string(), checkDate: z.string() })
+  .passthrough();
+const BalanceCheck = z
+  .object({
+    id: z.string().uuid(),
+    clientId: z.string().uuid(),
+    amount: z.string(),
+    checkDate: z.string(),
+    createdAt: z.string(),
+  })
+  .passthrough();
+const BalanceCheckSnapshot = z
+  .object({
+    latest: BalanceCheck.nullable(),
+    previous: BalanceCheck.nullable(),
+  })
+  .partial()
+  .passthrough();
 const Gender = z.enum(["male", "female"]);
 const CreatePlayerRequest = z
   .object({ name: z.string(), gender: Gender })
@@ -324,6 +343,9 @@ export const schemas = {
   Income,
   IncomeFilters,
   UpdateIncomeRequest,
+  CreateBalanceCheckRequest,
+  BalanceCheck,
+  BalanceCheckSnapshot,
   Gender,
   CreatePlayerRequest,
   Player,
@@ -392,9 +414,54 @@ const endpoints = makeApi([
   },
   {
     method: "post",
+    path: "/finance/balance-check",
+    alias: "createFinanceBalanceCheck",
+    description: `Sempre insere (histórico, sem upsert). O saldo vale como fechamento do dia checkDate: pagamentos e receitas com data até checkDate já estão dentro dele. checkDate é obrigatório e vai na data local do cliente.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "body",
+        type: "Body",
+        schema: CreateBalanceCheckRequest,
+      },
+    ],
+    response: BalanceCheck,
+  },
+  {
+    method: "delete",
+    path: "/finance/balance-check/:balanceCheckId",
+    alias: "deleteFinanceBalanceCheck",
+    description: `Soft delete; o anterior volta a ser a base.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "balanceCheckId",
+        type: "Path",
+        schema: z.string().uuid(),
+      },
+    ],
+    response: z.void(),
+  },
+  {
+    method: "get",
+    path: "/finance/balance-check/latest",
+    alias: "latestFinanceBalanceChecks",
+    description: `Considera só saldos ativos com checkDate &gt;&#x3D; startDate (o front manda o dia 1 do mês, já que o saldo zera todo mês). Ordem: checkDate, depois createdAt, mais recente primeiro.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "startDate",
+        type: "Query",
+        schema: z.string(),
+      },
+    ],
+    response: BalanceCheckSnapshot,
+  },
+  {
+    method: "post",
     path: "/finance/debt",
     alias: "createFinanceDebt",
-    description: `Com installmentCount (&gt;&#x3D; 2) cria uma dívida-pai e as N parcelas mensais a partir de dueDate; o total é dividido entre elas e não aceita paidAmount. Sem installmentCount cria uma dívida comum, e paidAmount &gt; 0 registra um pagamento inicial. O backend responde 400 para totalAmount &lt;&#x3D; 0 ou com mais de 2 casas decimais.`,
+    description: `Com installmentCount (&gt;&#x3D; 1) cria uma dívida-pai e as N parcelas mensais a partir de dueDate; o total é dividido entre elas e não aceita paidAmount. Sem installmentCount cria uma dívida comum, e paidAmount &gt; 0 registra um pagamento inicial. O backend responde 400 para totalAmount &lt;&#x3D; 0 ou com mais de 2 casas decimais.`,
     requestFormat: "json",
     parameters: [
       {

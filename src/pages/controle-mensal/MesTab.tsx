@@ -6,15 +6,17 @@ import { useAuth } from '../../contexts/AuthContext';
 import { DebtDeleteSheet } from '../../components/DebtDeleteSheet';
 import { DebtEditSheet } from '../../components/DebtEditSheet';
 import { IncomesSheet } from '../../components/IncomesSheet';
-import { MovimentoSheet } from '../../components/MovimentoSheet';
+import { AntecipadasSheet } from '../../components/AntecipadasSheet';
+import { BalanceCheckSheet } from '../../components/BalanceCheckSheet';
 import { SwipeableRow, type SwipeSide } from '../../components/SwipeableRow';
 import { parentOf } from '../../finance/debt';
 import { debtSwipeActions } from '../../finance/debtSwipeActions';
 import { useFinanceMonth, MESES_LONGOS } from '../../finance/FinanceMonthContext';
 import { money, short } from '../../finance/format';
 import { categoryIcon } from '../../finance/categoryIcon';
-import { KIND_LABELS, type CashMovement, type Occurrence } from '../../finance/monthEngine';
-import { useCashMovement } from '../../finance/useCashMovement';
+import type { AdvancePaymentItem } from '../../finance/balanceEngine';
+import { KIND_LABELS, type Occurrence } from '../../finance/monthEngine';
+import { useExpectedBalance } from '../../finance/useExpectedBalance';
 import { MonthStepper } from './MonthStepper';
 
 interface OccGroup {
@@ -59,10 +61,10 @@ function groupOccurrences(occurrences: Occurrence[], isNow: boolean, isPast: boo
 }
 
 /** "de janeiro" quando todas as antecipadas vencem no mesmo mês, senão "de meses seguintes". */
-function antecipadasDe(m: CashMovement): string {
-  const meses = new Set(m.itensAntecipados.map((i) => dayjs(i.debt.dueDate).format('YYYY-MM')));
+function antecipadasDe(items: AdvancePaymentItem[]): string {
+  const meses = new Set(items.map((i) => dayjs(i.debt.dueDate).format('YYYY-MM')));
   if (meses.size !== 1) return 'de meses seguintes';
-  return `de ${MESES_LONGOS[dayjs(m.itensAntecipados[0].debt.dueDate).month()]}`;
+  return `de ${MESES_LONGOS[dayjs(items[0].debt.dueDate).month()]}`;
 }
 
 interface OccRowProps {
@@ -149,7 +151,8 @@ export function MesTab() {
   const [editing, setEditing] = useState<Debt | null>(null);
   const [deleting, setDeleting] = useState<Debt | null>(null);
   const [showIncomes, setShowIncomes] = useState(false);
-  const [showMovimento, setShowMovimento] = useState(false);
+  const [showBalanceCheck, setShowBalanceCheck] = useState(false);
+  const [showAntecipadas, setShowAntecipadas] = useState(false);
   // Por grupo (label): aberto/fechado escolhido pelo usuário e "ver mais" —
   // sem escolha, o grupo de pagos começa fechado e os outros abertos.
   const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({});
@@ -167,10 +170,9 @@ export function MesTab() {
   const isNow = monthIdx === todayIdx;
   const isPast = monthIdx < todayIdx;
 
-  // Movimento do mês: o que entrou menos o que foi pago do dia 1 até hoje,
-  // pela data do pagamento — para comparar com o extrato e notar lançamento
-  // esquecido. Não é o saldo da conta (não soma o saldo inicial). Só no mês atual.
-  const movimento = useCashMovement(isNow);
+  // Saldo esperado hoje (soma das contas): base conferida + o que entrou − o
+  // que saiu depois dela, pela data do dinheiro. Só no mês atual.
+  const saldo = useExpectedBalance(isNow);
 
   const occurrences = getOccurrences(year, month0);
   const totals = getTotals(year, month0);
@@ -280,41 +282,68 @@ export function MesTab() {
         </span>
       </div>
 
-      {isNow && movimento && (
-        <button
-          onClick={() => setShowMovimento(true)}
+      {isNow && saldo && (
+        <div
           style={{
-            display: 'grid', gridTemplateColumns: '34px minmax(0, 1fr) auto', gap: 12, alignItems: 'center',
-            width: '100%', marginTop: 16, padding: '12px 13px', borderRadius: 'var(--radius-md)',
+            marginTop: 16, padding: '12px 13px', borderRadius: 'var(--radius-md)',
             background: 'var(--color-surface)', border: '1px solid var(--color-neutral-800)',
-            color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer',
           }}
         >
-          <span className="avatar-icon" style={{ width: 34, height: 34, fontSize: 16, color: 'var(--color-accent-300)' }}>
-            <i className="ph ph-arrows-left-right" />
-          </span>
-          <span style={{ minWidth: 0 }}>
-            <span className="card-kicker" style={{ display: 'block' }}>Movimento do mês · até hoje</span>
-            <span style={{ display: 'block', fontSize: 17, fontWeight: 500, letterSpacing: '-0.015em', marginTop: 3 }}>
-              {movimento.saldo >= 0 ? '+' : '−'}{short(Math.abs(movimento.saldo), privado)}
+          <button
+            onClick={() => setShowBalanceCheck(true)}
+            style={{
+              display: 'grid', gridTemplateColumns: '34px minmax(0, 1fr) auto', gap: 12, alignItems: 'center',
+              width: '100%', padding: 0, border: 0, background: 'transparent',
+              color: 'inherit', font: 'inherit', textAlign: 'left', cursor: 'pointer',
+            }}
+          >
+            <span className="avatar-icon" style={{ width: 34, height: 34, fontSize: 16, color: 'var(--color-accent-300)' }}>
+              <i className="ph ph-wallet" />
             </span>
-            <span style={{ display: 'block', fontSize: 11.5, color: 'var(--color-neutral-400)', marginTop: 3 }}>
-              Entrou {short(movimento.entrou, privado)} · saiu {short(movimento.saiu, privado)}
-            </span>
-            {movimento.antecipadas > 0 && (
-              <span
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 7, padding: '3px 8px', borderRadius: 999,
-                  background: 'var(--color-accent-900)', color: 'var(--color-accent-300)', fontSize: 11,
-                }}
-              >
-                <i className="ph ph-fast-forward" style={{ fontSize: 11 }} />
-                inclui {short(movimento.antecipadas, privado)} antecipados {antecipadasDe(movimento)}
+            {saldo.latest ? (
+              <span style={{ minWidth: 0 }}>
+                <span className="card-kicker" style={{ display: 'block' }}>Saldo esperado hoje</span>
+                <span style={{ display: 'block', fontSize: 17, fontWeight: 500, letterSpacing: '-0.015em', marginTop: 3 }}>
+                  {saldo.expected.esperado < 0 ? '−' : ''}{short(Math.abs(saldo.expected.esperado), privado)}
+                </span>
+                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--color-neutral-400)', marginTop: 3 }}>
+                  conferido {short(saldo.expected.base, privado)} em {dayjs(saldo.latest.checkDate).format('DD/MM')}
+                  {' · '}+{short(saldo.expected.entrou, privado)} −{short(saldo.expected.saiu, privado)}
+                </span>
+                {saldo.diagnosis && saldo.diagnosis.status !== 'ok' && (
+                  <span style={{ display: 'block', fontSize: 11.5, color: 'var(--color-accent-300)', marginTop: 3 }}>
+                    {short(Math.abs(saldo.diagnosis.diferenca), privado)}{' '}
+                    {saldo.diagnosis.status === 'faltaSaida' ? 'em saídas sem registro' : 'em entradas sem registro'}
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span style={{ minWidth: 0 }}>
+                <span className="card-kicker" style={{ display: 'block' }}>Saldo esperado hoje</span>
+                <span style={{ display: 'block', fontSize: 17, fontWeight: 500, letterSpacing: '-0.015em', marginTop: 3 }}>
+                  {saldo.expected.esperado < 0 ? '−' : ''}{short(Math.abs(saldo.expected.esperado), privado)}
+                </span>
+                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--color-neutral-400)', marginTop: 3 }}>
+                  Desde o dia 1 · toque e informe quanto você tem hoje somando as contas
+                </span>
               </span>
             )}
-          </span>
-          <i className="ph ph-caret-right" style={{ fontSize: 14, color: 'var(--color-neutral-500)' }} />
-        </button>
+            <i className="ph ph-caret-right" style={{ fontSize: 14, color: 'var(--color-neutral-500)' }} />
+          </button>
+          {saldo.expected.antecipadas > 0 && (
+            <button
+              onClick={() => setShowAntecipadas(true)}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 9, marginLeft: 46, padding: '3px 8px', borderRadius: 999,
+                border: 0, background: 'var(--color-accent-900)', color: 'var(--color-accent-300)', fontSize: 11,
+                font: 'inherit', cursor: 'pointer',
+              }}
+            >
+              <i className="ph ph-fast-forward" style={{ fontSize: 11 }} />
+              inclui {short(saldo.expected.antecipadas, privado)} antecipados {antecipadasDe(saldo.expected.itensAntecipados)}
+            </button>
+          )}
+        </div>
       )}
 
       {/* Quatro números lado a lado; a contagem de cada um fica no título (tooltip). */}
@@ -459,7 +488,14 @@ export function MesTab() {
       )}
 
       {showIncomes && <IncomesSheet year={year} month0={month0} privado={privado} onClose={() => setShowIncomes(false)} />}
-      {showMovimento && movimento && <MovimentoSheet movimento={movimento} onClose={() => setShowMovimento(false)} />}
+      {showBalanceCheck && saldo && <BalanceCheckSheet state={saldo} onClose={() => setShowBalanceCheck(false)} />}
+      {showAntecipadas && saldo && (
+        <AntecipadasSheet
+          items={saldo.expected.itensAntecipados}
+          total={saldo.expected.antecipadas}
+          onClose={() => setShowAntecipadas(false)}
+        />
+      )}
     </div>
   );
 }

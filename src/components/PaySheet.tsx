@@ -17,12 +17,16 @@ export function PaySheet() {
   const falta = pay ? Math.max(0, pay.occurrence.amount - pay.occurrence.paidAmount) : 0;
 
   const [valueRaw, setValueRaw] = useState('');
+  // Data em que o dinheiro saiu — pode ser anterior a hoje quando o pagamento
+  // é registrado depois (decide em qual período do saldo ele conta).
+  const [paymentDate, setPaymentDate] = useState(() => dayjs().format('YYYY-MM-DD'));
   const [done, setDone] = useState<{ amount: number; paymentDate: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (pay) {
       setValueRaw(falta.toFixed(2).replace('.', ','));
+      setPaymentDate(dayjs().format('YYYY-MM-DD'));
       setDone(null);
       setError(null);
     }
@@ -35,13 +39,14 @@ export function PaySheet() {
   const value = Math.round((parseFloat(valueRaw.replace(',', '.')) || 0) * 100) / 100;
   const resto = Math.max(0, falta - value);
   const exceeds = value > falta + 0.005;
-  const canConfirm = value > 0.005 && !exceeds && !!debt;
+  const today = dayjs().format('YYYY-MM-DD');
+  const validDate = !!paymentDate && paymentDate <= today;
+  const canConfirm = value > 0.005 && !exceeds && !!debt && validDate;
 
   const handleConfirm = async () => {
     if (!debt) return;
     setError(null);
     // Data local explícita — o default do backend é "hoje" em UTC.
-    const paymentDate = dayjs().format('YYYY-MM-DD');
     try {
       await createPayment.mutateAsync({ debtId: debt.id, amount: value.toFixed(2), paymentDate });
       setDone({ amount: value, paymentDate });
@@ -93,6 +98,18 @@ export function PaySheet() {
                 Em aberto: {money(falta, privado)}
                 {pay.occurrence.paidAmount > 0.01 ? ` · já pagos ${money(pay.occurrence.paidAmount, privado)}.` : '.'}
               </div>
+            </div>
+
+            <div className="field" style={{ marginTop: 16, maxWidth: 180 }}>
+              <label htmlFor="pay-date">Pago em</label>
+              <input
+                className="input"
+                id="pay-date"
+                type="date"
+                value={paymentDate}
+                max={today}
+                onChange={(e) => setPaymentDate(e.target.value)}
+              />
             </div>
 
             <div style={{ marginTop: 18, padding: '13px 14px', borderRadius: 'var(--radius-md)', background: 'var(--color-accent-900)', border: '1px solid var(--color-accent-700)', fontSize: 12.5, lineHeight: 1.5, color: 'var(--color-accent-200)' }}>
