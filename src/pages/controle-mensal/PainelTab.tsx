@@ -105,7 +105,7 @@ export function PainelTab() {
     {
       label: 'Livre',
       value: totals.renda > 0 ? short(totals.livre, privado) : '—',
-      note: totals.renda > 0 ? `${Math.round((totals.total / totals.renda) * 100)}% da renda comprometida` : 'sem renda no mês',
+      note: totals.renda > 0 ? `${Math.round((totals.comprometido / totals.renda) * 100)}% da renda comprometida` : 'sem renda no mês',
       alert: totals.renda > 0 && totals.livre < 0,
     },
   ];

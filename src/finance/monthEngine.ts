@@ -11,6 +11,10 @@
  * de regra de recorrência. A renda do mês soma os `Income` reais (via
  * `useFinanceIncomes`) pelo mês de `receivedDate`.
  *
+ * Duas leituras convivem em `MonthTotals`: a composição do mês (total, fixos,
+ * variáveis, parcelas) é pelo vencimento; o que saiu e o livre são pelo caixa,
+ * pela data do pagamento (`Payment`).
+ *
  * Limitações conhecidas do modelo de dados (ver rust-api):
  * - O módulo `finance` não tem instrumento financeiro (cartão/conta) — nem
  *   na dívida nem no pagamento. Por isso não há aqui um agrupamento "fatura
@@ -20,7 +24,7 @@
  *   que são as pagáveis (`POST /finance/payment`).
  */
 import dayjs from 'dayjs';
-import { schemas, type Debt, type Income } from '../api';
+import { schemas, type Debt, type Income, type Payment } from '../api';
 import type { DebtCategory } from '../utils/constants';
 import { debtAmounts, installmentCountOf, isInstallment, isInstallmentParent, isSettled, parentOf } from './debt';
 
@@ -48,6 +52,7 @@ export interface Occurrence {
 }
 
 export interface MonthTotals {
+  /** Tudo que vence no mês, pago ou não. */
   total: number;
   fixos: number;
   variaveis: number;
@@ -55,9 +60,20 @@ export interface MonthTotals {
   nFix: number;
   nVar: number;
   nParc: number;
+  /** Pago dentro do mês, seja qual for o vencimento da conta. */
   saiu: number;
+  /** Parte de `saiu` de contas que vencem em meses seguintes. */
+  antecipadas: number;
+  /** Parte de `saiu` de contas que venceram em meses anteriores. */
+  atrasadas: number;
+  /** O que falta pagar das contas que vencem no mês. */
   vaiSair: number;
+  /** Saldo em aberto de contas vencidas em meses anteriores (só no mês atual). */
+  emAtraso: number;
+  /** `saiu + vaiSair + emAtraso`: tudo que sai do caixa do mês. */
+  comprometido: number;
   renda: number;
+  /** `renda - comprometido`. Não soma o saldo inicial da conta. */
   livre: number;
 }
 
@@ -152,13 +168,13 @@ export function buildMonthOccurrences(
   return [...fromDebts, ...fromInstallments].sort((a, b) => a.dueDay - b.dueDay);
 }
 
-export function computeIncomeForMonth(incomes: Income[], year: number, month0: number): number {
-  return incomes
-    .filter((i) => {
-      const ref = dayjs(i.receivedDate);
-      return ref.year() === year && ref.month() === month0;
-    })
-    .reduce((sum, i) => sum + parseFloat(i.amount), 0);
+/** Saldo em aberto das contas pagáveis que venceram antes do mês. */
+export function computeOverdueBefore(debts: Debt[], year: number, month0: number): number {
+  const monthStart = dayjs(new Date(year, month0, 1));
+  return debts
+    .filter((d) => !isInstallmentParent(d) && !isSettled(d))
+    .filter((d) => !!d.dueDate && dayjs(d.dueDate).isBefore(monthStart, 'day'))
+    .reduce((sum, d) => sum + debtAmounts(d).remaining, 0);
 }
 
 /**
@@ -176,21 +192,68 @@ export function paymentTiming(debtDueDate: string, year: number, month0: number)
   return 'doMes';
 }
 
-export function computeMonthTotals(occurrences: Occurrence[], renda: number): MonthTotals {
+/** O que entrou e saiu do caixa num mês, pela data do dinheiro. */
+export interface CashMovement {
+  entrou: number;
+  /** Tudo que foi pago no mês, seja qual for o vencimento. */
+  saiu: number;
+  /** Parte de `saiu` de contas que vencem em meses seguintes. */
+  antecipadas: number;
+  /** Parte de `saiu` de contas que venceram em meses anteriores. */
+  atrasadas: number;
+}
+
+/**
+ * Movimento em regime de caixa do mês (`year`/`month0`): o que entrou
+ * (`Income`) e o que foi pago (`Payment`, pela data do pagamento — não pelo
+ * vencimento). Quem chama já filtra as listas pelo período desejado.
+ */
+export function computeCashMovement(
+  incomes: Income[],
+  payments: Payment[],
+  debtsById: Map<string, Debt>,
+  year: number,
+  month0: number
+): CashMovement {
+  const m: CashMovement = {
+    entrou: incomes.reduce((sum, i) => sum + parseFloat(i.amount), 0),
+    saiu: 0, antecipadas: 0, atrasadas: 0,
+  };
+
+  for (const payment of payments) {
+    const amount = parseFloat(payment.amount);
+    m.saiu += amount;
+
+    const dueDate = debtsById.get(payment.debtId)?.dueDate;
+    if (!dueDate) continue;
+    const timing = paymentTiming(dueDate, year, month0);
+    if (timing === 'antecipada') m.antecipadas += amount;
+    else if (timing === 'atrasada') m.atrasadas += amount;
+  }
+  return m;
+}
+
+/** `cash` é o movimento do mês inteiro; `emAtraso`, o de `computeOverdueBefore`. */
+export function computeMonthTotals(
+  occurrences: Occurrence[],
+  cash: CashMovement,
+  emAtraso: number
+): MonthTotals {
   const t: MonthTotals = {
     total: 0, fixos: 0, variaveis: 0, parcelas: 0,
     nFix: 0, nVar: 0, nParc: 0,
-    saiu: 0, vaiSair: 0, renda, livre: 0,
+    saiu: cash.saiu, antecipadas: cash.antecipadas, atrasadas: cash.atrasadas,
+    vaiSair: 0, emAtraso, comprometido: 0, renda: cash.entrou, livre: 0,
   };
   for (const o of occurrences) {
     t.total += o.amount;
     if (o.kind === 'fixo') { t.fixos += o.amount; t.nFix++; }
     else if (o.kind === 'variavel') { t.variaveis += o.amount; t.nVar++; }
     else { t.parcelas += o.amount; t.nParc++; }
-    t.saiu += Math.min(o.amount, o.paidAmount);
+    t.vaiSair += Math.max(0, o.amount - o.paidAmount);
   }
-  t.vaiSair = t.total - t.saiu;
-  t.livre = renda - t.total;
+  t.comprometido = t.saiu + t.vaiSair + t.emAtraso;
+  t.livre = t.renda - t.comprometido;
   return t;
 }
 
