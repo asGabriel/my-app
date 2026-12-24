@@ -184,7 +184,8 @@ export function MesTab() {
   );
 
   const pctSaiu = totals.renda > 0 ? Math.min(100, Math.round((totals.saiu / totals.renda) * 100)) : 0;
-  const pctVaiSair = totals.renda > 0 ? Math.min(100 - pctSaiu, Math.round((totals.vaiSair / totals.renda) * 100)) : 0;
+  const pctAtraso = totals.renda > 0 ? Math.min(100 - pctSaiu, Math.round((totals.emAtraso / totals.renda) * 100)) : 0;
+  const pctVaiSair = totals.renda > 0 ? Math.min(100 - pctSaiu - pctAtraso, Math.round((totals.vaiSair / totals.renda) * 100)) : 0;
   const pctParcelasRenda = totals.renda > 0 ? Math.round((totals.parcelas / totals.renda) * 100) : 0;
 
   const alerta = useMemo(() => {
@@ -263,12 +264,13 @@ export function MesTab() {
           {money(totals.livre, privado)}
         </div>
         <div style={{ fontSize: 12.5, color: 'var(--color-neutral-400)', marginTop: 8, lineHeight: 1.45 }}>
-          De {short(totals.renda, privado)} que entram, {short(totals.total, privado)} já têm destino neste mês.
+          De {short(totals.renda, privado)} que entram, {short(totals.comprometido, privado)} já têm destino neste mês.
         </div>
       </div>
 
       <div style={{ marginTop: 18, height: 8, borderRadius: 999, background: 'var(--color-neutral-900)', overflow: 'hidden', display: 'flex' }}>
         <div style={{ width: `${pctSaiu}%`, height: '100%', background: 'var(--color-accent-600)' }} />
+        <div style={{ width: `${pctAtraso}%`, height: '100%', background: 'var(--color-danger-300)' }} />
         <div style={{ width: `${pctVaiSair}%`, height: '100%', background: 'var(--color-accent-400)' }} />
       </div>
       <div style={{ display: 'flex', gap: '6px 14px', marginTop: 9, fontSize: 11.5, color: 'var(--color-neutral-500)', flexWrap: 'wrap' }}>
@@ -280,7 +282,23 @@ export function MesTab() {
           <span style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--color-accent-400)' }} />
           Ainda sai {short(totals.vaiSair, privado)}
         </span>
+        {totals.emAtraso > 0 && (
+          <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--color-danger-300)' }}>
+            <span style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--color-danger-300)' }} />
+            Em atraso de meses anteriores {short(totals.emAtraso, privado)}
+          </span>
+        )}
       </div>
+      {(totals.antecipadas > 0 || totals.atrasadas > 0) && (
+        <div style={{ fontSize: 11.5, color: 'var(--color-neutral-500)', marginTop: 6, lineHeight: 1.45 }}>
+          O que já saiu inclui{' '}
+          {[
+            totals.antecipadas > 0 && `${short(totals.antecipadas, privado)} de contas de meses seguintes`,
+            totals.atrasadas > 0 && `${short(totals.atrasadas, privado)} de meses anteriores`,
+          ].filter(Boolean).join(' e ')}
+          .
+        </div>
+      )}
 
       {isNow && saldo && (
         <div

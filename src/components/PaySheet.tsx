@@ -17,15 +17,14 @@ export function PaySheet() {
   const falta = pay ? Math.max(0, pay.occurrence.amount - pay.occurrence.paidAmount) : 0;
 
   const [valueRaw, setValueRaw] = useState('');
-  // Data em que o dinheiro saiu — pode ser anterior a hoje quando o pagamento
-  // é registrado depois (decide em qual período do saldo ele conta).
-  const [paymentDate, setPaymentDate] = useState(() => dayjs().format('YYYY-MM-DD'));
+  const [paymentDate, setPaymentDate] = useState('');
   const [done, setDone] = useState<{ amount: number; paymentDate: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (pay) {
       setValueRaw(falta.toFixed(2).replace('.', ','));
+      // Data local explícita — o default do backend é "hoje" em UTC.
       setPaymentDate(dayjs().format('YYYY-MM-DD'));
       setDone(null);
       setError(null);
@@ -39,14 +38,14 @@ export function PaySheet() {
   const value = Math.round((parseFloat(valueRaw.replace(',', '.')) || 0) * 100) / 100;
   const resto = Math.max(0, falta - value);
   const exceeds = value > falta + 0.005;
-  const today = dayjs().format('YYYY-MM-DD');
-  const validDate = !!paymentDate && paymentDate <= today;
-  const canConfirm = value > 0.005 && !exceeds && !!debt && validDate;
+  // Pagamento é dinheiro que já saiu: não aceita data futura.
+  const todayIso = dayjs().format('YYYY-MM-DD');
+  const validDate = paymentDate !== '' && paymentDate <= todayIso;
+  const canConfirm = value > 0.005 && !exceeds && validDate && !!debt;
 
   const handleConfirm = async () => {
     if (!debt) return;
     setError(null);
-    // Data local explícita — o default do backend é "hoje" em UTC.
     try {
       await createPayment.mutateAsync({ debtId: debt.id, amount: value.toFixed(2), paymentDate });
       setDone({ amount: value, paymentDate });
@@ -100,16 +99,20 @@ export function PaySheet() {
               </div>
             </div>
 
-            <div className="field" style={{ marginTop: 16, maxWidth: 180 }}>
-              <label htmlFor="pay-date">Pago em</label>
+            <div className="field" style={{ marginTop: 18, maxWidth: 180 }}>
+              <label htmlFor="pay-date">Data do pagamento</label>
               <input
                 className="input"
                 id="pay-date"
                 type="date"
                 value={paymentDate}
-                max={today}
+                max={todayIso}
                 onChange={(e) => setPaymentDate(e.target.value)}
+                style={{ colorScheme: 'dark' }}
               />
+              {paymentDate > todayIso && (
+                <div style={{ fontSize: 11.5, color: 'var(--color-danger-300)', marginTop: 6 }}>A data não pode ser futura.</div>
+              )}
             </div>
 
             <div style={{ marginTop: 18, padding: '13px 14px', borderRadius: 'var(--radius-md)', background: 'var(--color-accent-900)', border: '1px solid var(--color-accent-700)', fontSize: 12.5, lineHeight: 1.5, color: 'var(--color-accent-200)' }}>
