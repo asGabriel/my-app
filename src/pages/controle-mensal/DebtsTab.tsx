@@ -11,6 +11,7 @@ import { occurrenceFromDebt } from '../../finance/monthEngine';
 import { money, short } from '../../finance/format';
 import { categoryIcon } from '../../finance/categoryIcon';
 import { DEBT_CATEGORY_LABELS, DEBT_CATEGORY_OPTIONS, EXPENSE_TYPE_LABELS } from '../../utils/constants';
+import { normalizeText } from '../../utils/text';
 import { DebtEditSheet } from '../../components/DebtEditSheet';
 import { DebtDeleteSheet } from '../../components/DebtDeleteSheet';
 import { DebtFiltersSheet } from '../../components/DebtFiltersSheet';
@@ -47,11 +48,6 @@ function buildFilters(year: number, month0: number): DebtFilters {
     startDate: first.format('YYYY-MM-DD'),
     endDate: first.endOf('month').format('YYYY-MM-DD'),
   };
-}
-
-/** Minúsculo e sem acento, para a busca casar "agua" com "Água". */
-function normalize(text: string): string {
-  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
 function matchesStatus(debt: Debt, filter: StatusFilter): boolean {
@@ -267,7 +263,7 @@ export function DebtsTab() {
   }), [sheetFilters, monthLists, monthCategories]);
   const sheetCount = countSheetFilters(activeSheet);
 
-  const query = normalize(search.trim());
+  const query = normalizeText(search.trim());
   const hasFilters = filter !== 'all' || sheetCount > 0;
 
   const clearFilters = () => {
@@ -278,7 +274,7 @@ export function DebtsTab() {
 
   // Também usado pelo sheet para prever quantos débitos um rascunho de filtros mostraria.
   const filterDebts = (f: DebtSheetFilters) => monthDebts.filter(
-    (d) => matchesStatus(d, filter) && matchesSheet(d, f) && (query === '' || normalize(d.description).includes(query))
+    (d) => matchesStatus(d, filter) && matchesSheet(d, f) && (query === '' || normalizeText(d.description).includes(query))
   );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const debts = useMemo(() => filterDebts(activeSheet), [monthDebts, filter, activeSheet, query]);

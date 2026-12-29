@@ -47,6 +47,14 @@ paths:
     $ref: "./paths/finance.yaml#/latestBalanceChecks"
   /finance/balance-check/{balanceCheckId}:
     $ref: "./paths/finance.yaml#/balanceCheck"
+  /tasks/list:
+    $ref: "./paths/tasks.yaml#/lists"
+  /tasks/list/{listId}:
+    $ref: "./paths/tasks.yaml#/list"
+  /tasks/task:
+    $ref: "./paths/tasks.yaml#/tasks"
+  /tasks/task/{taskId}:
+    $ref: "./paths/tasks.yaml#/task"
   /matchmaking/players/:
     $ref: "./paths/matchmaking.yaml#/players"
   /matchmaking/players/{playerId}:
@@ -130,6 +138,18 @@ components:
       $ref: "./schemas/finance.yaml#/CreateBalanceCheckRequest"
     BalanceCheckSnapshot:
       $ref: "./schemas/finance.yaml#/BalanceCheckSnapshot"
+    TaskList:
+      $ref: "./schemas/tasks.yaml#/TaskList"
+    CreateTaskListRequest:
+      $ref: "./schemas/tasks.yaml#/CreateTaskListRequest"
+    UpdateTaskListRequest:
+      $ref: "./schemas/tasks.yaml#/UpdateTaskListRequest"
+    Task:
+      $ref: "./schemas/tasks.yaml#/Task"
+    CreateTaskRequest:
+      $ref: "./schemas/tasks.yaml#/CreateTaskRequest"
+    UpdateTaskRequest:
+      $ref: "./schemas/tasks.yaml#/UpdateTaskRequest"
     Gender:
       $ref: "./schemas/matchmaking.yaml#/Gender"
     GameMode:

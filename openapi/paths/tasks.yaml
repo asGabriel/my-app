@@ -1,0 +1,159 @@
+lists:
+  get:
+    operationId: listTaskLists
+    summary: Lista as listas de tarefas
+    description: >-
+      A lista padrão vem primeiro (e é criada no primeiro acesso); as demais,
+      por data de criação.
+    tags:
+      - Tasks
+    responses:
+      "200":
+        description: Listas de tarefas
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "../schemas/tasks.yaml#/TaskList"
+  post:
+    operationId: createTaskList
+    summary: Cria uma lista de tarefas
+    description: Nome repetido (sem diferenciar maiúsculas) responde 409.
+    tags:
+      - Tasks
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/tasks.yaml#/CreateTaskListRequest"
+    responses:
+      "200":
+        description: Lista criada
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/tasks.yaml#/TaskList"
+
+list:
+  patch:
+    operationId: updateTaskList
+    summary: Renomeia uma lista de tarefas
+    description: A lista padrão responde 400; nome repetido, 409.
+    tags:
+      - Tasks
+    parameters:
+      - name: listId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/tasks.yaml#/UpdateTaskListRequest"
+    responses:
+      "200":
+        description: Lista atualizada
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/tasks.yaml#/TaskList"
+  delete:
+    operationId: deleteTaskList
+    summary: Exclui uma lista de tarefas
+    description: >-
+      As tarefas dela, pendentes e concluídas, vão para a lista padrão. A
+      própria lista padrão responde 400.
+    tags:
+      - Tasks
+    parameters:
+      - name: listId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    responses:
+      "200":
+        description: Lista excluída
+
+tasks:
+  get:
+    operationId: listTasks
+    summary: Lista todas as tarefas, pendentes e concluídas
+    tags:
+      - Tasks
+    responses:
+      "200":
+        description: Tarefas, das mais novas para as mais antigas
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "../schemas/tasks.yaml#/Task"
+  post:
+    operationId: createTask
+    summary: Cria uma tarefa
+    tags:
+      - Tasks
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/tasks.yaml#/CreateTaskRequest"
+    responses:
+      "200":
+        description: Tarefa criada
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/tasks.yaml#/Task"
+
+task:
+  patch:
+    operationId: updateTask
+    summary: Edita, conclui ou reabre uma tarefa
+    tags:
+      - Tasks
+    parameters:
+      - name: taskId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/tasks.yaml#/UpdateTaskRequest"
+    responses:
+      "200":
+        description: Tarefa atualizada
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/tasks.yaml#/Task"
+  delete:
+    operationId: deleteTask
+    summary: Exclui uma tarefa definitivamente
+    tags:
+      - Tasks
+    parameters:
+      - name: taskId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    responses:
+      "200":
+        description: Tarefa excluída

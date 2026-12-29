@@ -3,6 +3,7 @@ const FINANCE_PATH = `${API_BASE}/financeManager`;
 const FINANCE_V2_PATH = `${API_BASE}/finance`;
 const AUTH_PATH = `${API_BASE}/auth`;
 const MATCHMAKING_PATH = `${API_BASE}/matchmaking`;
+const TASKS_PATH = `${API_BASE}/tasks`;
 
 interface RequestOptions extends RequestInit {
   token?: string;
@@ -90,4 +91,11 @@ export async function financeRequest<T>(
   options: RequestOptions = {}
 ): Promise<T> {
   return request<T>(`${FINANCE_V2_PATH}${endpoint}`, withSession(options));
+}
+
+export async function tasksRequest<T>(
+  endpoint: string,
+  options: RequestOptions = {}
+): Promise<T> {
+  return request<T>(`${TASKS_PATH}${endpoint}`, withSession(options));
 }
