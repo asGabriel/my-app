@@ -1,0 +1,124 @@
+TaskList:
+  type: object
+  description: Agrupador de tarefas. Toda tarefa pertence a exatamente uma lista.
+  required:
+    - id
+    - clientId
+    - name
+    - isDefault
+    - createdAt
+  properties:
+    id:
+      type: string
+      format: uuid
+    clientId:
+      type: string
+      format: uuid
+    name:
+      type: string
+    isDefault:
+      type: boolean
+      description: A lista padrão ("Geral") não pode ser renomeada nem excluída.
+    createdAt:
+      type: string
+      description: "DateTime string (RFC3339)"
+    updatedAt:
+      type: string
+      nullable: true
+      description: "DateTime string (RFC3339)"
+
+CreateTaskListRequest:
+  type: object
+  required:
+    - name
+  properties:
+    name:
+      type: string
+
+UpdateTaskListRequest:
+  type: object
+  required:
+    - name
+  properties:
+    name:
+      type: string
+
+Task:
+  type: object
+  required:
+    - id
+    - clientId
+    - listId
+    - name
+    - createdBy
+    - createdAt
+  properties:
+    id:
+      type: string
+      format: uuid
+    clientId:
+      type: string
+      format: uuid
+    listId:
+      type: string
+      format: uuid
+    name:
+      type: string
+    note:
+      type: string
+      nullable: true
+    dueDate:
+      type: string
+      nullable: true
+      description: "Data (YYYY-MM-DD)"
+    createdBy:
+      type: string
+      format: uuid
+    createdByName:
+      type: string
+      nullable: true
+      description: Nulo quando quem criou não tem mais acesso.
+    completedAt:
+      type: string
+      nullable: true
+      description: "DateTime string (RFC3339). Nulo = pendente."
+    createdAt:
+      type: string
+      description: "DateTime string (RFC3339)"
+    updatedAt:
+      type: string
+      nullable: true
+      description: "DateTime string (RFC3339)"
+
+CreateTaskRequest:
+  type: object
+  required:
+    - listId
+    - name
+  properties:
+    listId:
+      type: string
+      format: uuid
+    name:
+      type: string
+
+UpdateTaskRequest:
+  type: object
+  description: Todos os campos são opcionais; ausente = mantém o valor atual.
+  properties:
+    listId:
+      type: string
+      format: uuid
+    name:
+      type: string
+    note:
+      type: string
+      nullable: true
+      description: null remove a observação.
+    dueDate:
+      type: string
+      nullable: true
+      description: "Data (YYYY-MM-DD); null remove a data."
+    completed:
+      type: boolean
+      description: true conclui a tarefa, false reabre.

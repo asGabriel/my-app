@@ -9,6 +9,7 @@ import { IncomesSheet } from '../../components/IncomesSheet';
 import { AntecipadasSheet } from '../../components/AntecipadasSheet';
 import { BalanceCheckSheet } from '../../components/BalanceCheckSheet';
 import { SwipeableRow, type SwipeSide } from '../../components/SwipeableRow';
+import { TasksShortcut } from '../../components/TasksShortcut';
 import { parentOf } from '../../finance/debt';
 import { debtSwipeActions } from '../../finance/debtSwipeActions';
 import { useFinanceMonth, MESES_LONGOS } from '../../finance/FinanceMonthContext';
@@ -227,6 +228,7 @@ export function MesTab() {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <TasksShortcut />
           <button
             className="btn btn-ghost btn-icon"
             onClick={togglePrivado}

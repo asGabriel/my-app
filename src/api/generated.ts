@@ -188,6 +188,46 @@ const BalanceCheckSnapshot = z
   })
   .partial()
   .passthrough();
+const TaskList = z
+  .object({
+    id: z.string().uuid(),
+    clientId: z.string().uuid(),
+    name: z.string(),
+    isDefault: z.boolean(),
+    createdAt: z.string(),
+    updatedAt: z.string().nullish(),
+  })
+  .passthrough();
+const CreateTaskListRequest = z.object({ name: z.string() }).passthrough();
+const UpdateTaskListRequest = z.object({ name: z.string() }).passthrough();
+const Task = z
+  .object({
+    id: z.string().uuid(),
+    clientId: z.string().uuid(),
+    listId: z.string().uuid(),
+    name: z.string(),
+    note: z.string().nullish(),
+    dueDate: z.string().nullish(),
+    createdBy: z.string().uuid(),
+    createdByName: z.string().nullish(),
+    completedAt: z.string().nullish(),
+    createdAt: z.string(),
+    updatedAt: z.string().nullish(),
+  })
+  .passthrough();
+const CreateTaskRequest = z
+  .object({ listId: z.string().uuid(), name: z.string() })
+  .passthrough();
+const UpdateTaskRequest = z
+  .object({
+    listId: z.string().uuid(),
+    name: z.string(),
+    note: z.string().nullable(),
+    dueDate: z.string().nullable(),
+    completed: z.boolean(),
+  })
+  .partial()
+  .passthrough();
 const Gender = z.enum(["male", "female"]);
 const CreatePlayerRequest = z
   .object({ name: z.string(), gender: Gender })
@@ -346,6 +386,12 @@ export const schemas = {
   CreateBalanceCheckRequest,
   BalanceCheck,
   BalanceCheckSnapshot,
+  TaskList,
+  CreateTaskListRequest,
+  UpdateTaskListRequest,
+  Task,
+  CreateTaskRequest,
+  UpdateTaskRequest,
   Gender,
   CreatePlayerRequest,
   Player,
@@ -964,6 +1010,118 @@ const endpoints = makeApi([
       },
     ],
     response: Team,
+  },
+  {
+    method: "get",
+    path: "/tasks/list",
+    alias: "listTaskLists",
+    description: `A lista padrão vem primeiro (e é criada no primeiro acesso); as demais, por data de criação.`,
+    requestFormat: "json",
+    response: z.array(TaskList),
+  },
+  {
+    method: "post",
+    path: "/tasks/list",
+    alias: "createTaskList",
+    description: `Nome repetido (sem diferenciar maiúsculas) responde 409.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "body",
+        type: "Body",
+        schema: z.object({ name: z.string() }).passthrough(),
+      },
+    ],
+    response: TaskList,
+  },
+  {
+    method: "patch",
+    path: "/tasks/list/:listId",
+    alias: "updateTaskList",
+    description: `A lista padrão responde 400; nome repetido, 409.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "body",
+        type: "Body",
+        schema: z.object({ name: z.string() }).passthrough(),
+      },
+      {
+        name: "listId",
+        type: "Path",
+        schema: z.string().uuid(),
+      },
+    ],
+    response: TaskList,
+  },
+  {
+    method: "delete",
+    path: "/tasks/list/:listId",
+    alias: "deleteTaskList",
+    description: `As tarefas dela, pendentes e concluídas, vão para a lista padrão. A própria lista padrão responde 400.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "listId",
+        type: "Path",
+        schema: z.string().uuid(),
+      },
+    ],
+    response: z.void(),
+  },
+  {
+    method: "get",
+    path: "/tasks/task",
+    alias: "listTasks",
+    requestFormat: "json",
+    response: z.array(Task),
+  },
+  {
+    method: "post",
+    path: "/tasks/task",
+    alias: "createTask",
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "body",
+        type: "Body",
+        schema: CreateTaskRequest,
+      },
+    ],
+    response: Task,
+  },
+  {
+    method: "patch",
+    path: "/tasks/task/:taskId",
+    alias: "updateTask",
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "body",
+        type: "Body",
+        schema: UpdateTaskRequest,
+      },
+      {
+        name: "taskId",
+        type: "Path",
+        schema: z.string().uuid(),
+      },
+    ],
+    response: Task,
+  },
+  {
+    method: "delete",
+    path: "/tasks/task/:taskId",
+    alias: "deleteTask",
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "taskId",
+        type: "Path",
+        schema: z.string().uuid(),
+      },
+    ],
+    response: z.void(),
   },
 ]);
 
