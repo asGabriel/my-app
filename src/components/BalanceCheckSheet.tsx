@@ -24,8 +24,8 @@ function parseAmount(raw: string): number | null {
 }
 
 /**
- * "Quanto você tem hoje somando as contas": registra o saldo conferido e
- * mostra o diagnóstico do mais recente contra o que o app esperava.
+ * "Quanto você tem hoje somando as contas": registra o saldo conferido (de
+ * hoje ou de um dia anterior do mês corrente) e mostra o diagnóstico do mais recente contra o que o app esperava.
  */
 export function BalanceCheckSheet({ state, onClose }: BalanceCheckSheetProps) {
   const { privado, getOccurrences, openPay } = useFinanceMonth();
@@ -36,15 +36,24 @@ export function BalanceCheckSheet({ state, onClose }: BalanceCheckSheetProps) {
   const [error, setError] = useState<string | null>(null);
 
   const today = dayjs();
+  const todayDate = today.format('YYYY-MM-DD');
+  // O saldo zera todo mês: uma conferência do mês anterior não serviria de base.
+  const minDate = today.startOf('month').format('YYYY-MM-DD');
+  const [checkDate, setCheckDate] = useState(todayDate);
+  // Datas `YYYY-MM-DD` comparam corretamente como string.
+  const validDate = checkDate >= minDate && checkDate <= todayDate;
+  const isToday = checkDate === todayDate;
+  const checkDateLabel = validDate ? dayjs(checkDate).format('DD/MM') : '';
+  const newerCheck = validDate && state.latest && state.latest.checkDate > checkDate ? state.latest : null;
   const value = parseAmount(valueRaw);
   const { diagnosis } = state;
 
   const handleSave = async () => {
-    if (value === null) return;
+    if (value === null || !validDate) return;
     setError(null);
     try {
       // Data local explícita: o "hoje" do servidor é UTC.
-      await createCheck.mutateAsync({ amount: value.toFixed(2), checkDate: today.format('YYYY-MM-DD') });
+      await createCheck.mutateAsync({ amount: value.toFixed(2), checkDate });
       setValueRaw('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro ao registrar o saldo');
@@ -61,10 +70,10 @@ export function BalanceCheckSheet({ state, onClose }: BalanceCheckSheetProps) {
     }
   };
 
-  // Contas do mês que já venceram e seguem em aberto: talvez já tenham sido pagas sem registro.
+  // Contas do mês que venceram até a data da conferência e seguem em aberto: talvez já tenham sido pagas sem registro.
   const candidates: Occurrence[] =
     diagnosis?.status === 'faltaSaida'
-      ? getOccurrences(today.year(), today.month()).filter((o) => !o.isPaid && o.dueDay <= today.date())
+      ? getOccurrences(today.year(), today.month()).filter((o) => !o.isPaid && o.dueDay <= dayjs(diagnosis.check.checkDate).date())
       : [];
   const diffAbs = diagnosis ? Math.abs(diagnosis.diferenca) : 0;
   const isMatch = (o: Occurrence) => Math.abs(o.amount - o.paidAmount - diffAbs) < MATCH_EPSILON;
@@ -75,7 +84,9 @@ export function BalanceCheckSheet({ state, onClose }: BalanceCheckSheetProps) {
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-grabber" />
 
-        <div className="field-kicker">Quanto você tem hoje somando as contas</div>
+        <div className="field-kicker">
+          {isToday || !validDate ? 'Quanto você tem hoje somando as contas' : `Quanto você tinha em ${checkDateLabel} somando as contas`}
+        </div>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 8, borderBottom: '1px solid var(--color-accent-700)', paddingBottom: 8 }}>
           <span style={{ fontSize: 19, color: 'var(--color-neutral-500)' }}>R$</span>
           <input
@@ -87,13 +98,35 @@ export function BalanceCheckSheet({ state, onClose }: BalanceCheckSheetProps) {
             style={{ flex: '1 1 auto', minWidth: 0, background: 'transparent', border: 0, outline: 'none', color: 'var(--color-text)', fontFamily: 'var(--font-heading)', fontWeight: 500, fontSize: 34, letterSpacing: '-0.03em' }}
           />
         </div>
-        <div style={{ fontSize: 11.5, color: 'var(--color-neutral-500)', marginTop: 9, lineHeight: 1.45 }}>
-          Vale como o saldo no fim de hoje ({today.format('DD/MM')}): o que entrou ou saiu até hoje já está nele.
+        <div className="field" style={{ marginTop: 14, maxWidth: 180 }}>
+          <label htmlFor="balance-check-date">Saldo do dia</label>
+          <input
+            className="input"
+            id="balance-check-date"
+            type="date"
+            min={minDate}
+            max={todayDate}
+            value={checkDate}
+            onChange={(e) => setCheckDate(e.target.value)}
+          />
         </div>
+        <div style={{ fontSize: 11.5, color: 'var(--color-neutral-500)', marginTop: 9, lineHeight: 1.45 }}>
+          {!validDate && 'Escolha uma data entre o dia 1 deste mês e hoje.'}
+          {validDate && isToday &&
+            `Vale como o saldo no fim de hoje (${checkDateLabel}): o que entrou ou saiu até hoje já está nele.`}
+          {validDate && !isToday &&
+            `Vale como o saldo no fim do dia ${checkDateLabel}: o que entrou ou saiu até esse dia já está nele.`}
+        </div>
+        {newerCheck && (
+          <div style={{ fontSize: 11.5, color: 'var(--color-accent-300)', marginTop: 6, lineHeight: 1.45 }}>
+            Já existe uma conferência mais recente ({dayjs(newerCheck.checkDate).format('DD/MM')}): ela continua sendo a
+            base do saldo esperado.
+          </div>
+        )}
         <button
           className="btn btn-primary btn-block"
           onClick={handleSave}
-          disabled={value === null || createCheck.isPending}
+          disabled={value === null || !validDate || createCheck.isPending}
           style={{ marginTop: 14, justifyContent: 'center' }}
         >
           {createCheck.isPending ? 'Conferindo…' : 'Conferir saldo'}

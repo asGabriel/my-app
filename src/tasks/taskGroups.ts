@@ -24,13 +24,24 @@ export function isLate(task: Task): boolean {
   return !isCompleted(task) && days !== null && days < 0;
 }
 
+/** Pendente com data até o fim do mês atual, o que inclui as vencidas de
+ * meses anteriores. */
+export function isDueByMonthEnd(task: Task): boolean {
+  return !isCompleted(task) && Boolean(task.dueDate) && !dayjs(task.dueDate).isAfter(dayjs(), 'month');
+}
+
+/** Pendente sem data: um lembrete, a ser atualizado em algum momento. */
+export function isReminder(task: Task): boolean {
+  return !isCompleted(task) && !task.dueDate;
+}
+
 /** Busca só pelo nome, sem diferenciar acentos nem maiúsculas. */
 export function matchesSearch(task: Task, search: string): boolean {
   return normalizeText(task.name).includes(normalizeText(search.trim()));
 }
 
-/** Pendentes por data: atrasadas, próximas e as sem data, que mantêm a ordem
- * da API (mais novas primeiro). */
+/** Pendentes por data: atrasadas, próximas e os lembretes (sem data), que mantêm a
+ * ordem da API (mais novas primeiro). */
 export function groupPending(tasks: Task[]): PendingGroup[] {
   const pending = tasks.filter((t) => !isCompleted(t));
   const dated = pending
@@ -40,7 +51,7 @@ export function groupPending(tasks: Task[]): PendingGroup[] {
   return [
     { key: 'late', label: 'Vencidas', tasks: dated.filter(isLate), late: true },
     { key: 'next', label: 'Próximas', tasks: dated.filter((t) => !isLate(t)), late: false },
-    { key: 'undated', label: 'Sem data', tasks: pending.filter((t) => !t.dueDate), late: false },
+    { key: 'undated', label: 'Lembretes', tasks: pending.filter(isReminder), late: false },
   ].filter((g) => g.tasks.length > 0);
 }
 
